@@ -32,6 +32,18 @@ sky.set_actor_label("SkyLight")
 sky.light_component.set_mobility(unreal.ComponentMobility.MOVABLE)
 sky.light_component.set_editor_property("real_time_capture", True)
 
+# --- Sell crate (tag "Sell") and seed shop stall (tag "Shop") ---
+def add_box(label, location, scale, tag):
+    actor = eas.spawn_actor_from_class(unreal.StaticMeshActor, location, unreal.Rotator(roll=0, pitch=0, yaw=0))
+    actor.set_actor_label(label)
+    actor.set_actor_scale3d(scale)
+    actor.static_mesh_component.set_static_mesh(cube)
+    actor.set_editor_property("tags", [unreal.Name(tag)])
+    return actor
+
+add_box("SellCrate", unreal.Vector(150, -100, 50), unreal.Vector(1.0, 1.0, 1.0), "Sell")
+add_box("ShopStall", unreal.Vector(-150, -100, 75), unreal.Vector(1.5, 1.0, 1.5), "Shop")
+
 # --- Player start ---
 start = eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(0, -300, 120), unreal.Rotator(roll=0, pitch=0, yaw=90))
 start.set_actor_label("PlayerStart")

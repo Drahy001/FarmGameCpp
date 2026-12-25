@@ -2,6 +2,7 @@
 
 #include "FarmCharacter.h"
 #include "FarmGame.h"
+#include "InventoryComponent.h"
 #include "Plant/Plant.h"
 #include "Plant/Rose.h"
 #include "Camera/CameraComponent.h"
@@ -23,6 +24,8 @@ AFarmCharacter::AFarmCharacter()
 	FirstPersonCamera->SetRelativeLocation(FVector(0.f, 0.f, 64.f));
 	FirstPersonCamera->bUsePawnControlRotation = true;
 
+	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
+
 	bUseControllerRotationYaw = true;
 
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
@@ -32,7 +35,7 @@ AFarmCharacter::AFarmCharacter()
 
 	bReplicates = true;
 	SeedCount = 20;
-	HarvestedCount = 0;
+	Money = 0;
 }
 
 void AFarmCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -40,7 +43,7 @@ void AFarmCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AFarmCharacter, SeedCount);
-	DOREPLIFETIME(AFarmCharacter, HarvestedCount);
+	DOREPLIFETIME(AFarmCharacter, Money);
 }
 
 void AFarmCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -126,6 +129,20 @@ void AFarmCharacter::OnInteractPressed()
 		return;
 	}
 
+	// Selling: actor tagged "Sell"
+	if (HitActor->ActorHasTag(SellTag))
+	{
+		ServerSell();
+		return;
+	}
+
+	// Seed shop: actor tagged "Shop"
+	if (HitActor->ActorHasTag(ShopTag))
+	{
+		ServerBuySeed();
+		return;
+	}
+
 	// Harvesting: target must be a plant
 	if (APlant* Plant = Cast<APlant>(HitActor))
 	{
@@ -168,7 +185,10 @@ void AFarmCharacter::ServerHarvest_Implementation(APlant* Plant)
 
 	if (Plant->Harvest())
 	{
-		AddHarvest(1);
+		if (Inventory)
+		{
+			Inventory->AddItem(RoseItemName, 1);
+		}
 		ClientNotify(TEXT("Gul hasat edildi!"), FLinearColor::Green);
 	}
 	else
@@ -177,15 +197,40 @@ void AFarmCharacter::ServerHarvest_Implementation(APlant* Plant)
 	}
 }
 
+void AFarmCharacter::ServerSell_Implementation()
+{
+	const int32 Count = Inventory ? Inventory->GetItemCount(RoseItemName) : 0;
+	if (Count <= 0)
+	{
+		ClientNotify(TEXT("Satacak gul yok."), FLinearColor::Yellow);
+		return;
+	}
+
+	if (Inventory->RemoveItem(RoseItemName, Count))
+	{
+		const int32 Earned = Count * RoseSellPrice;
+		Money += Earned;
+		ClientNotify(FString::Printf(TEXT("%d gul satildi: +%d para"), Count, Earned), FLinearColor::Green);
+	}
+}
+
+void AFarmCharacter::ServerBuySeed_Implementation()
+{
+	if (Money < SeedPrice)
+	{
+		ClientNotify(TEXT("Yetersiz para!"), FLinearColor::Red);
+		return;
+	}
+
+	Money -= SeedPrice;
+	SeedCount += 1;
+	ClientNotify(FString::Printf(TEXT("1 tohum alindi (-%d para)"), SeedPrice), FLinearColor::Green);
+}
+
 void AFarmCharacter::ClientNotify_Implementation(const FString& Message, FLinearColor Color)
 {
 	if (GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 2.f, Color.ToFColor(true), Message);
 	}
-}
-
-void AFarmCharacter::AddHarvest(int32 Amount)
-{
-	HarvestedCount += Amount;
 }

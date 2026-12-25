@@ -7,13 +7,16 @@
 #include "FarmCharacter.generated.h"
 
 class UCameraComponent;
+class UInventoryComponent;
 class APlant;
 
 /**
  *  First person farm character.
- *  Left mouse button: raycast from camera -> if it hits an actor tagged "Soil",
- *  snap the hit point to the 50x100 grid and request planting on the server.
- *  If it hits a plant, request harvest on the server.
+ *  Left mouse button: raycast from camera ->
+ *    - actor tagged "Soil"  : snap the hit point to the 50x100 grid, plant on server
+ *    - actor tagged "Sell"  : sell all roses on server
+ *    - actor tagged "Shop"  : buy one seed on server
+ *    - a plant              : harvest it on server
  */
 UCLASS()
 class FARMGAME_API AFarmCharacter : public ACharacter
@@ -26,13 +29,13 @@ public:
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	/** Seeds left in this player's pocket (replicated to owner) */
+	/** Seeds left in this player's pocket (replicated) */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Farm")
 	int32 SeedCount;
 
-	/** How many plants this player has harvested (replicated to owner) */
+	/** Money owned by this player (replicated) */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Farm")
-	int32 HarvestedCount;
+	int32 Money;
 
 	/** Grid cell width on X axis (cm) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Grid")
@@ -50,14 +53,38 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Grid")
 	FName SoilTag = FName("Soil");
 
-	/** Called on the server when a plant is successfully harvested */
-	UFUNCTION(BlueprintCallable, Category = "Farm")
-	void AddHarvest(int32 Amount = 1);
+	/** Tag that marks a sell point (sells every rose in the inventory) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Tags")
+	FName SellTag = FName("Sell");
+
+	/** Tag that marks a seed shop (buys one seed) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Tags")
+	FName ShopTag = FName("Shop");
+
+	/** Inventory item name of the harvested rose */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Economy")
+	FName RoseItemName = FName("Rose");
+
+	/** Money earned per rose sold */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Economy")
+	int32 RoseSellPrice = 10;
+
+	/** Cost of one seed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Economy")
+	int32 SeedPrice = 5;
+
+	/** The player's inventory */
+	UFUNCTION(BlueprintPure, Category = "Farm")
+	UInventoryComponent* GetInventory() const { return Inventory; }
 
 protected:
 	/** First person camera */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> FirstPersonCamera;
+
+	/** Per-player inventory component */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Farm")
+	TObjectPtr<UInventoryComponent> Inventory;
 
 	/** Grid cells that already have a plant. Server-side only. */
 	TSet<FIntPoint> OccupiedCells;
@@ -76,6 +103,14 @@ protected:
 	/** Ask the server to harvest a plant */
 	UFUNCTION(Server, Reliable)
 	void ServerHarvest(APlant* Plant);
+
+	/** Ask the server to sell every rose in the inventory */
+	UFUNCTION(Server, Reliable)
+	void ServerSell();
+
+	/** Ask the server to buy one seed */
+	UFUNCTION(Server, Reliable)
+	void ServerBuySeed();
 
 	/** Small feedback message shown on the owning player's screen */
 	UFUNCTION(Client, Reliable)
