@@ -6,8 +6,30 @@
 #include "Components/ActorComponent.h"
 #include "InventoryComponent.generated.h"
 
+/** One inventory line: item name + count */
+USTRUCT(BlueprintType)
+struct FInventoryItem
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory")
+	FName ItemName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory")
+	int32 Count = 0;
+
+	FInventoryItem() = default;
+
+	FInventoryItem(FName InItemName, int32 InCount)
+		: ItemName(InItemName)
+		, Count(InCount)
+	{
+	}
+};
+
 /**
  *  Simple per-player inventory: item name -> count.
+ *  Stored as an array because Unreal does not support replicating TMap properties.
  *  Replicated to all clients (owner UI reads it, server mutates it).
  */
 UCLASS(ClassGroup = (Farm), meta = (BlueprintSpawnableComponent))
@@ -33,9 +55,9 @@ public:
 	int32 GetItemCount(FName ItemName) const;
 
 	/** All items, for UI */
-	const TMap<FName, int32>& GetItems() const { return Items; }
+	const TArray<FInventoryItem>& GetItems() const { return Items; }
 
 protected:
 	UPROPERTY(Replicated, VisibleAnywhere, Category = "Inventory")
-	TMap<FName, int32> Items;
+	TArray<FInventoryItem> Items;
 };

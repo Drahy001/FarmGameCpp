@@ -11,6 +11,10 @@ This repository contains the C++ implementation of the core grid farming loop:
 - Server-authoritative planting and harvesting (works as a listen server for 2-player co-op)
 - Rose growth through 3 stages (5 s per stage), harvest when ripe, regrow after 10 s
 - RepNotify-based visual sync so every client sees the same plant stage
+- Replicated per-player inventory (`UInventoryComponent`: `FInventoryItem` array)
+- Money: sell every harvested rose at an actor tagged `Sell` (+10 each),
+  buy one seed at an actor tagged `Shop` (-5 each)
+- Minimal canvas HUD: money, seeds, roses
 
 ## Controls
 
@@ -19,7 +23,7 @@ This repository contains the C++ implementation of the core grid farming loop:
 | `W` `A` `S` `D` | Move |
 | Mouse | Look |
 | `Space` | Jump |
-| Left Mouse Button | Plant on `Soil` / harvest a ripe plant |
+| Left Mouse Button | Plant on `Soil` / harvest a ripe plant / sell at `Sell` / buy seed at `Shop` |
 
 ## Project structure
 
@@ -27,12 +31,13 @@ This repository contains the C++ implementation of the core grid farming loop:
 Source/FarmGame/
   FarmGameMode.*      GameMode: sets the C++ pawn and HUD
   FarmHUD.*           Minimal canvas HUD (seed count, harvest count)
-  FarmCharacter.*     First-person character: input, raycast, grid snap, RPCs
+  FarmCharacter.*     First-person character: input, raycast, grid snap, sell/buy, RPCs
+  InventoryComponent.* UInventoryComponent: replicated item list (FInventoryItem array)
   Plant/Plant.*       APlant: growth stages, ripe check, harvest, regrow, replication
   Plant/Rose.*        ARose: data-only subclass with rose stage/harvested meshes
 Config/               DefaultEngine / DefaultGame / DefaultInput
 Scripts/make_map.py   Editor Python script that creates /Game/Maps/FarmMap
-Content/Maps/         FarmMap.umap (floor tagged "Soil", sun, sky, PlayerStart)
+Content/Maps/         FarmMap.umap (Soil floor, Sell crate, Shop stall, sun, sky, PlayerStart)
 ```
 
 ## How it works
@@ -46,8 +51,13 @@ Content/Maps/         FarmMap.umap (floor tagged "Soil", sun, sky, PlayerStart)
    stage. `GrowthStage` and `bHarvested` are replicated with `OnRep_VisualState`, which updates
    the static mesh on every client. All timers run only on the server.
 5. **Harvest** - the hit plant is sent to the server via `ServerHarvest`. If `IsRipe()` is true,
-   the harvested mesh is shown and a `RegrowDelay` timer restores the ripe stage.
-6. **HUD** - `AFarmHUD::DrawHUD` draws the local player's seed and harvest counts.
+   the harvested mesh is shown, one rose is added to the inventory, and a `RegrowDelay` timer
+   restores the ripe stage.
+6. **Inventory & money** - the inventory is replicated (`TArray<FInventoryItem>`; Unreal does not
+   support replicating `TMap`). `ServerSell` (actor tagged `Sell`) removes all roses and adds
+   `count * RoseSellPrice` money; `ServerBuySeed` (actor tagged `Shop`) spends `SeedPrice` for one
+   seed. `Money` and `SeedCount` are replicated ints on the character.
+7. **HUD** - `AFarmHUD::DrawHUD` draws the local player's money, seeds and roses.
 
 ## Build & run
 

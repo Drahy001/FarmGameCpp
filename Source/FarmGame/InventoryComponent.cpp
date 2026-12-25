@@ -22,12 +22,22 @@ void UInventoryComponent::AddItem(FName ItemName, int32 Amount)
 		return;
 	}
 
-	int32& Count = Items.FindOrAdd(ItemName);
-	Count += Amount;
-
-	if (Count <= 0)
+	for (int32 Index = 0; Index < Items.Num(); ++Index)
 	{
-		Items.Remove(ItemName);
+		if (Items[Index].ItemName == ItemName)
+		{
+			Items[Index].Count += Amount;
+			if (Items[Index].Count <= 0)
+			{
+				Items.RemoveAt(Index);
+			}
+			return;
+		}
+	}
+
+	if (Amount > 0)
+	{
+		Items.Add(FInventoryItem(ItemName, Amount));
 	}
 }
 
@@ -38,25 +48,36 @@ bool UInventoryComponent::RemoveItem(FName ItemName, int32 Amount)
 		return true;
 	}
 
-	const int32* Found = Items.Find(ItemName);
-	if (!Found || *Found < Amount)
+	for (int32 Index = 0; Index < Items.Num(); ++Index)
 	{
-		return false;
+		if (Items[Index].ItemName == ItemName)
+		{
+			if (Items[Index].Count < Amount)
+			{
+				return false;
+			}
+
+			Items[Index].Count -= Amount;
+			if (Items[Index].Count <= 0)
+			{
+				Items.RemoveAt(Index);
+			}
+			return true;
+		}
 	}
 
-	int32& Count = Items.FindChecked(ItemName);
-	Count -= Amount;
-
-	if (Count <= 0)
-	{
-		Items.Remove(ItemName);
-	}
-
-	return true;
+	return false;
 }
 
 int32 UInventoryComponent::GetItemCount(FName ItemName) const
 {
-	const int32* Found = Items.Find(ItemName);
-	return Found ? *Found : 0;
+	for (const FInventoryItem& Item : Items)
+	{
+		if (Item.ItemName == ItemName)
+		{
+			return Item.Count;
+		}
+	}
+
+	return 0;
 }
