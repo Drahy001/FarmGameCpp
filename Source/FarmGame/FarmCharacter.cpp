@@ -27,6 +27,9 @@ AFarmCharacter::AFarmCharacter()
 
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
 
+	// Slot 0 (key 1): rose seeds -> rose plants
+	Hotbar.Add(FHotbarSlot(SeedItemName, ARose::StaticClass()));
+
 	bUseControllerRotationYaw = true;
 
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
@@ -54,12 +57,51 @@ void AFarmCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AFarmCharacter, Money);
+	DOREPLIFETIME(AFarmCharacter, PlayerSlot);
+	DOREPLIFETIME(AFarmCharacter, SelectedHotbarSlot);
 }
 
 void AFarmCharacter::SetFarmPlot(AFarmPlot* Plot, int32 InPlayerSlot)
 {
 	MyPlot = Plot;
 	PlayerSlot = InPlayerSlot;
+}
+
+FName AFarmCharacter::GetSelectedSeed() const
+{
+	return Hotbar.IsValidIndex(SelectedHotbarSlot) ? Hotbar[SelectedHotbarSlot].SeedItemName : NAME_None;
+}
+
+TSubclassOf<APlant> AFarmCharacter::GetSelectedPlantClass() const
+{
+	return Hotbar.IsValidIndex(SelectedHotbarSlot) ? Hotbar[SelectedHotbarSlot].PlantClass : nullptr;
+}
+
+void AFarmCharacter::OnHotbar1() { SelectHotbarSlot(0); }
+void AFarmCharacter::OnHotbar2() { SelectHotbarSlot(1); }
+void AFarmCharacter::OnHotbar3() { SelectHotbarSlot(2); }
+void AFarmCharacter::OnHotbar4() { SelectHotbarSlot(3); }
+void AFarmCharacter::OnHotbar5() { SelectHotbarSlot(4); }
+
+void AFarmCharacter::SelectHotbarSlot(int32 SlotIndex)
+{
+	// Empty slots cannot be selected; the server validates too.
+	if (SlotIndex < 0 || SlotIndex >= GetHotbarNum())
+	{
+		return;
+	}
+
+	ServerSelectHotbarSlot(SlotIndex);
+}
+
+void AFarmCharacter::ServerSelectHotbarSlot_Implementation(int32 SlotIndex)
+{
+	if (SlotIndex < 0 || SlotIndex >= GetHotbarNum())
+	{
+		return;
+	}
+
+	SelectedHotbarSlot = SlotIndex;
 }
 
 void AFarmCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -74,6 +116,13 @@ void AFarmCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AFarmCharacter::Jump);
 	PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Released, this, &AFarmCharacter::StopJumping);
 	PlayerInputComponent->BindKey(FInputChord(EKeys::LeftMouseButton), IE_Pressed, this, &AFarmCharacter::OnInteractPressed);
+
+	// Hotbar: 1-5 selects the seed type
+	PlayerInputComponent->BindKey(EKeys::One, IE_Pressed, this, &AFarmCharacter::OnHotbar1);
+	PlayerInputComponent->BindKey(EKeys::Two, IE_Pressed, this, &AFarmCharacter::OnHotbar2);
+	PlayerInputComponent->BindKey(EKeys::Three, IE_Pressed, this, &AFarmCharacter::OnHotbar3);
+	PlayerInputComponent->BindKey(EKeys::Four, IE_Pressed, this, &AFarmCharacter::OnHotbar4);
+	PlayerInputComponent->BindKey(EKeys::Five, IE_Pressed, this, &AFarmCharacter::OnHotbar5);
 }
 
 void AFarmCharacter::MoveForward(float Value)
@@ -176,8 +225,16 @@ void AFarmCharacter::ServerPlant_Implementation(AFarmPlot* Plot, FIntPoint Cell)
 		return;
 	}
 
-	// Seeds are inventory items: consume one from the inventory.
-	if (!Inventory || !Inventory->RemoveItem(SeedItemName, 1))
+	const FName SeedItem = GetSelectedSeed();
+	const TSubclassOf<APlant> PlantClass = GetSelectedPlantClass();
+	if (SeedItem.IsNone() || !PlantClass)
+	{
+		ClientNotify(TEXT("Tohum secili degil!"), FLinearColor::Red);
+		return;
+	}
+
+	// Seeds are inventory items: consume one of the selected seed from the inventory.
+	if (!Inventory || !Inventory->RemoveItem(SeedItem, 1))
 	{
 		ClientNotify(TEXT("Tohum kalmadi! (Shop'tan al)"), FLinearColor::Red);
 		return;
@@ -189,12 +246,12 @@ void AFarmCharacter::ServerPlant_Implementation(AFarmPlot* Plot, FIntPoint Cell)
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	if (ARose* NewPlant = GetWorld()->SpawnActor<ARose>(ARose::StaticClass(), SnapLocation, FRotator::ZeroRotator, Params))
+	if (APlant* NewPlant = GetWorld()->SpawnActor<APlant>(PlantClass, SnapLocation, FRotator::ZeroRotator, Params))
 	{
 		// The planter owns the plant: only this player can harvest it.
 		NewPlant->SetOwner(this);
-		UE_LOG(LogFarmGame, Log, TEXT("Planted rose at %s (plot %d cell %d,%d) owner %s"),
-			*SnapLocation.ToString(), Plot->PlotIndex, Cell.X, Cell.Y, *GetName());
+		UE_LOG(LogFarmGame, Log, TEXT("Planted %s at %s (plot %d cell %d,%d) owner %s"),
+			*GetNameSafe(NewPlant), *SnapLocation.ToString(), Plot->PlotIndex, Cell.X, Cell.Y, *GetName());
 	}
 }
 
@@ -251,10 +308,17 @@ void AFarmCharacter::ServerBuySeed_Implementation()
 		return;
 	}
 
+	const FName SeedItem = GetSelectedSeed();
+	if (SeedItem.IsNone())
+	{
+		ClientNotify(TEXT("Tohum secili degil!"), FLinearColor::Red);
+		return;
+	}
+
 	Money -= SeedPrice;
 	if (Inventory)
 	{
-		Inventory->AddItem(SeedItemName, 1);
+		Inventory->AddItem(SeedItem, 1);
 	}
 	ClientNotify(FString::Printf(TEXT("1 tohum alindi (-%d para)"), SeedPrice), FLinearColor::Green);
 }

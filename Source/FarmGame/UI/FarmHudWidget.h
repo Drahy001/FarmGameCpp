@@ -34,5 +34,13 @@ private:
 	FSlateColor GetMessageColor() const;
 	FText GetPlayerLabel() const;
 
+	/** Friendly display name for known inventory item ids */
+	FString GetItemDisplayName(FName ItemName) const;
+
+	/** Hotbar helpers (SlotIndex = 0..MaxHotbarSlots-1) */
+	FText GetHotbarSlotText(int32 SlotIndex) const;
+	FSlateColor GetHotbarSlotBackground(int32 SlotIndex) const;
+	EVisibility GetHotbarSlotVisibility(int32 SlotIndex) const;
+
 	TWeakObjectPtr<APlayerController> PlayerController;
 };

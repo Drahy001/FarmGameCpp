@@ -11,14 +11,38 @@ class UInventoryComponent;
 class AFarmPlot;
 class APlant;
 
+/** One hotbar slot: the seed item it consumes and the plant class it spawns when planting. */
+USTRUCT(BlueprintType)
+struct FHotbarSlot
+{
+	GENERATED_BODY()
+
+	/** Inventory item consumed when planting (e.g. RoseSeed) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hotbar")
+	FName SeedItemName;
+
+	/** Plant actor spawned when planting this seed (e.g. ARose) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hotbar")
+	TSubclassOf<APlant> PlantClass;
+
+	FHotbarSlot() = default;
+
+	FHotbarSlot(FName InSeedItemName, TSubclassOf<APlant> InPlantClass)
+		: SeedItemName(InSeedItemName)
+		, PlantClass(InPlantClass)
+	{
+	}
+};
+
 /**
  *  First person farm character.
  *  Left mouse button: raycast from camera ->
- *    - an AFarmPlot           : snap the hit point to that plot's 50x100 grid, plant on server
+ *    - an AFarmPlot           : snap the hit point to that plot's 50x100 grid, plant the selected seed on server
  *                               (only the plot owner may plant there)
  *    - actor tagged "Sell"    : sell all roses on server
- *    - actor tagged "Shop"    : buy one seed on server
+ *    - actor tagged "Shop"    : buy one seed of the selected hotbar slot on server
  *    - a plant                : harvest it on server
+ *  Keys 1-5: select a hotbar slot (seed type).
  */
 UCLASS()
 class FARMGAME_API AFarmCharacter : public ACharacter
@@ -40,8 +64,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Grid")
 	float PlantReach = 300.f;
 
-	/** 0 = first player's plot, 1 = second player's plot (set by the GameMode) */
-	UPROPERTY(BlueprintReadOnly, Category = "Farm")
+	/** 0 = first player's plot, 1 = second player's plot (set by the GameMode, replicated for the HUD label) */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Farm")
 	int32 PlayerSlot = 0;
 
 	/** This player's own farm plot (set by the GameMode on the server) */
@@ -66,6 +90,29 @@ public:
 	/** Inventory item name of rose seeds (seeds live in the inventory, not a separate counter) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Economy")
 	FName SeedItemName = FName("RoseSeed");
+
+	/** Hotbar slots shown on the HUD and bound to keys 1-5 (slot 0 = key 1) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Hotbar")
+	TArray<FHotbarSlot> Hotbar;
+
+	/** Currently selected hotbar slot (replicated; changed through ServerSelectHotbarSlot) */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Farm|Hotbar")
+	int32 SelectedHotbarSlot = 0;
+
+	/** Number of hotbar slots bound to number keys (1-5) */
+	static constexpr int32 MaxHotbarSlots = 5;
+
+	/** Number of usable hotbar slots */
+	UFUNCTION(BlueprintPure, Category = "Farm|Hotbar")
+	int32 GetHotbarNum() const { return FMath::Min(Hotbar.Num(), MaxHotbarSlots); }
+
+	/** Seed item of the currently selected hotbar slot (NAME_None if invalid) */
+	UFUNCTION(BlueprintPure, Category = "Farm|Hotbar")
+	FName GetSelectedSeed() const;
+
+	/** Plant class of the currently selected hotbar slot (nullptr if invalid) */
+	UFUNCTION(BlueprintPure, Category = "Farm|Hotbar")
+	TSubclassOf<APlant> GetSelectedPlantClass() const;
 
 	/** Seeds placed into the inventory on spawn (server only) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Economy")
@@ -110,6 +157,16 @@ protected:
 	void Turn(float Value);
 	void LookUp(float Value);
 	void OnInteractPressed();
+	void OnHotbar1();
+	void OnHotbar2();
+	void OnHotbar3();
+	void OnHotbar4();
+	void OnHotbar5();
+	void SelectHotbarSlot(int32 SlotIndex);
+
+	/** Ask the server to select a hotbar slot (validated against the server-side hotbar) */
+	UFUNCTION(Server, Reliable)
+	void ServerSelectHotbarSlot(int32 SlotIndex);
 
 	/** Ask the server to plant on the given plot at a grid cell (relative to that plot) */
 	UFUNCTION(Server, Reliable)

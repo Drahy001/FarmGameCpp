@@ -22,12 +22,38 @@ void SFarmHudWidget::Construct(const FArguments& InArgs)
 		FLinearColor(0.02f, 0.025f, 0.02f, 0.78f), 10.f,
 		FLinearColor(1.f, 1.f, 1.f, 0.12f), 1.f);
 
+	// White rounded brush tinted per slot through BorderBackgroundColor
+	static const FSlateRoundedBoxBrush SlotBrush(
+		FLinearColor::White, 8.f,
+		FLinearColor(1.f, 1.f, 1.f, 0.35f), 1.f);
+
 	const FSlateFontInfo TitleFont = FCoreStyle::GetDefaultFontStyle("Bold", 22);
 	const FSlateFontInfo HeaderFont = FCoreStyle::GetDefaultFontStyle("Bold", 12);
 	const FSlateFontInfo StatFont = FCoreStyle::GetDefaultFontStyle("Regular", 17);
 	const FSlateFontInfo SmallFont = FCoreStyle::GetDefaultFontStyle("Regular", 12);
 	const FSlateFontInfo ToastFont = FCoreStyle::GetDefaultFontStyle("Bold", 20);
 	const FSlateFontInfo CrossFont = FCoreStyle::GetDefaultFontStyle("Bold", 18);
+
+	// Bottom hotbar: one box per slot (1-5), selected slot highlighted.
+	TSharedRef<SHorizontalBox> HotbarBox = SNew(SHorizontalBox);
+	for (int32 SlotIndex = 0; SlotIndex < AFarmCharacter::MaxHotbarSlots; ++SlotIndex)
+	{
+		HotbarBox->AddSlot()
+		.AutoWidth()
+		.Padding(4.f, 0.f)
+		[
+			SNew(SBorder)
+			.BorderImage(&SlotBrush)
+			.BorderBackgroundColor(this, &SFarmHudWidget::GetHotbarSlotBackground, SlotIndex)
+			.Padding(FMargin(14.f, 7.f))
+			.Visibility(this, &SFarmHudWidget::GetHotbarSlotVisibility, SlotIndex)
+			[
+				SNew(STextBlock)
+				.Text(this, &SFarmHudWidget::GetHotbarSlotText, SlotIndex)
+				.Font(StatFont)
+			]
+		];
+	}
 
 	ChildSlot
 	[
@@ -112,14 +138,23 @@ void SFarmHudWidget::Construct(const FArguments& InArgs)
 			.Font(ToastFont)
 		]
 
+		// Bottom-center hotbar
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Bottom)
+		.Padding(0.f, 0.f, 0.f, 36.f)
+		[
+			HotbarBox
+		]
+
 		// Bottom-left controls hint
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Bottom)
-		.Padding(24.f)
+		.Padding(24.f, 24.f, 24.f, 8.f)
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(TEXT("WASD: hareket   |   Sol Tik: ekim / hasat / sat / tohum al")))
+			.Text(FText::FromString(TEXT("WASD: hareket   |   1-5: tohum sec   |   Sol Tik: ekim / hasat / sat / tohum al")))
 			.Font(SmallFont)
 			.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.6f)))
 		]
@@ -147,8 +182,22 @@ FText SFarmHudWidget::GetInventoryText() const
 		return FText::FromString(TEXT("Bos"));
 	}
 
-	// Friendly display names for known item ids
-	auto DisplayName = [C](FName ItemName) -> FString
+	FString Out;
+	for (const FInventoryItem& Item : Inv->GetItems())
+	{
+		if (!Out.IsEmpty())
+		{
+			Out += TEXT("\n");
+		}
+		Out += FString::Printf(TEXT("%s x%d"), *GetItemDisplayName(Item.ItemName), Item.Count);
+	}
+	return FText::FromString(Out);
+}
+
+FString SFarmHudWidget::GetItemDisplayName(FName ItemName) const
+{
+	const AFarmCharacter* C = GetFarmCharacter();
+	if (C)
 	{
 		if (ItemName == C->SeedItemName)
 		{
@@ -158,19 +207,37 @@ FText SFarmHudWidget::GetInventoryText() const
 		{
 			return TEXT("Gul");
 		}
-		return ItemName.ToString();
-	};
-
-	FString Out;
-	for (const FInventoryItem& Item : Inv->GetItems())
-	{
-		if (!Out.IsEmpty())
-		{
-			Out += TEXT("\n");
-		}
-		Out += FString::Printf(TEXT("%s x%d"), *DisplayName(Item.ItemName), Item.Count);
 	}
-	return FText::FromString(Out);
+	return ItemName.ToString();
+}
+
+FText SFarmHudWidget::GetHotbarSlotText(int32 SlotIndex) const
+{
+	const AFarmCharacter* C = GetFarmCharacter();
+	if (!C || !C->Hotbar.IsValidIndex(SlotIndex))
+	{
+		return FText::GetEmpty();
+	}
+
+	const FHotbarSlot& Slot = C->Hotbar[SlotIndex];
+	const UInventoryComponent* Inv = C->GetInventory();
+	const int32 Count = Inv ? Inv->GetItemCount(Slot.SeedItemName) : 0;
+	return FText::FromString(FString::Printf(TEXT("%d  %s x%d"), SlotIndex + 1, *GetItemDisplayName(Slot.SeedItemName), Count));
+}
+
+FSlateColor SFarmHudWidget::GetHotbarSlotBackground(int32 SlotIndex) const
+{
+	const AFarmCharacter* C = GetFarmCharacter();
+	const bool bSelected = C && C->SelectedHotbarSlot == SlotIndex;
+	return FSlateColor(bSelected
+		? FLinearColor(0.24f, 0.42f, 0.18f, 0.95f)
+		: FLinearColor(0.02f, 0.025f, 0.02f, 0.78f));
+}
+
+EVisibility SFarmHudWidget::GetHotbarSlotVisibility(int32 SlotIndex) const
+{
+	const AFarmCharacter* C = GetFarmCharacter();
+	return (C && SlotIndex < C->GetHotbarNum()) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FText SFarmHudWidget::GetMessageText() const
@@ -202,7 +269,10 @@ FSlateColor SFarmHudWidget::GetMessageColor() const
 
 FText SFarmHudWidget::GetPlayerLabel() const
 {
-	const APlayerController* PC = PlayerController.Get();
-	const int32 PlayerId = (PC && PC->PlayerState) ? PC->PlayerState->GetPlayerId() : 0;
-	return FText::FromString(FString::Printf(TEXT("Oyuncu %d"), PlayerId + 1));
+	// PlayerSlot is 0/1 regardless of net mode (PlayerState ids start at 256 in standalone games).
+	if (const AFarmCharacter* C = GetFarmCharacter())
+	{
+		return FText::FromString(FString::Printf(TEXT("Oyuncu %d"), C->PlayerSlot + 1));
+	}
+	return FText::FromString(TEXT("Oyuncu -"));
 }

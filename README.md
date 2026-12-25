@@ -10,8 +10,11 @@ This repository contains the C++ implementation of the core grid farming loop:
 - Planting on someone else's plot is rejected (`ServerPlant` checks `Plot == MyPlot`)
 - Snap the hit point to the grid of the hit plot (cells clamped one step inside the slab)
 - Reject a second plant on an already occupied grid cell
-- Seeds are inventory items (`RoseSeed`): planting consumes one, the `Shop` adds one
-- Server-authoritative planting and harvesting (works as a listen server for 2-player co-op)
+- Seeds are inventory items (`RoseSeed`): planting consumes one from the selected hotbar slot,
+  the `Shop` adds one (`FHotbarSlot` maps a seed item to the plant class it spawns)
+- Seed hotbar: slots 0-4 (keys `1`-`5`) hold seed types; the selected slot is replicated and the
+  HUD shows all filled slots with the active one highlighted
+- Server-authoritative planting, harvesting and hotbar selection (works as a listen server for 2-player co-op)
 - Rose growth through 3 stages (5 s per stage), harvest when ripe, regrow after 10 s
 - RepNotify-based visual sync so every client sees the same plant stage
 - Replicated per-player inventory (`UInventoryComponent`: `FInventoryItem` array)
@@ -20,7 +23,7 @@ This repository contains the C++ implementation of the core grid farming loop:
 - Plant ownership: a planted crop is owned by the player who planted it
   (`SetOwner`) and only that player can harvest it
 - Pure C++ Slate HUD (`SFarmHudWidget`): crosshair, money/inventory panel,
-  player label, fading toast messages, controls hint
+  player label, fading toast messages, bottom seed hotbar, controls hint
 
 ## Controls
 
@@ -29,7 +32,8 @@ This repository contains the C++ implementation of the core grid farming loop:
 | `W` `A` `S` `D` | Move |
 | Mouse | Look |
 | `Space` | Jump |
-| Left Mouse Button | Plant on your plot / harvest a ripe plant / sell at `Sell` / buy seed at `Shop` |
+| `1` - `5` | Select hotbar seed slot |
+| Left Mouse Button | Plant selected seed on your plot / harvest a ripe plant / sell at `Sell` / buy seed at `Shop` |
 
 ## Project structure
 
@@ -53,9 +57,14 @@ Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crate, Shop sta
 1. **Input** - `AFarmCharacter::OnInteractPressed` traces from the camera.
 2. **Plot hit** - hitting an `AFarmPlot` converts the impact point to a plot-local cell
    (`AFarmPlot::WorldToCell`: round relative to the plot origin, clamped inside the slab).
-3. **ServerPlant (Reliable Server RPC)** - takes the hit plot and the cell. The server rejects
-   plots that are not `MyPlot`, occupied cells (`Plot->IsCellOccupied`) and players without
-   seeds; otherwise it occupies the cell and spawns an `ARose` at `Plot->CellToWorld(Cell, PlotZ)`.
+3. **Hotbar & ServerPlant (Reliable Server RPC)** - `Hotbar` is an array of `FHotbarSlot`
+   (`SeedItemName` + `PlantClass`); slot 0 is `RoseSeed` -> `ARose` (more crops can be added by
+   pushing another slot in the constructor). Keys `1`-`5` call `ServerSelectHotbarSlot`, which
+   validates the index against the server-side hotbar and replicates `SelectedHotbarSlot`.
+   `ServerPlant` takes the hit plot and the cell. The server rejects plots that are not `MyPlot`,
+   occupied cells (`Plot->IsCellOccupied`) and players without the selected seed; otherwise it
+   consumes one seed from the inventory, occupies the cell and spawns the selected `PlantClass`
+   at `Plot->CellToWorld(Cell, PlotZ)`.
    `AFarmGameMode::HandleStartingNewPlayer` assigns plots in join order (plot 0 = Player 1,
    plot 1 = Player 2) and teleports the player 760 cm in front of it.
 4. **APlant** - starts at stage 0 and advances every `GrowthInterval` seconds until the last
@@ -68,10 +77,12 @@ Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crate, Shop sta
 6. **Inventory & money** - the inventory is replicated (`TArray<FInventoryItem>`; Unreal does not
    support replicating `TMap`). `ServerSell` (actor tagged `Sell`) removes all roses and adds
    `count * RoseSellPrice` money; `ServerBuySeed` (actor tagged `Shop`) spends `SeedPrice` and
-   adds one `RoseSeed` to the inventory. `Money` is a replicated int on the character.
+   adds one seed of the selected hotbar slot to the inventory. `Money` is a replicated int on the
+   character.
 7. **HUD** - `AFarmHUD` adds `SFarmHudWidget` (Slate) to the local player's viewport. The widget
    reads the local character every frame via attribute lambdas: money, inventory items,
-   player label, and the last toast message (`LastMessage` / `LastMessageTime`).
+   player label, hotbar slots (seed count and selected highlight) and the last toast message
+   (`LastMessage` / `LastMessageTime`).
 
 ## Co-op test
 
