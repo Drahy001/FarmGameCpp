@@ -29,7 +29,6 @@ private:
 	AFarmCharacter* GetFarmCharacter() const;
 
 	FText GetMoneyText() const;
-	FText GetSeedText() const;
 	FText GetInventoryText() const;
 	FText GetMessageText() const;
 	FSlateColor GetMessageColor() const;

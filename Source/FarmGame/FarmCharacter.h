@@ -26,12 +26,9 @@ class FARMGAME_API AFarmCharacter : public ACharacter
 public:
 	AFarmCharacter();
 
+	virtual void BeginPlay() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-
-	/** Seeds left in this player's pocket (replicated) */
-	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Farm")
-	int32 SeedCount;
 
 	/** Money owned by this player (replicated) */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Farm")
@@ -64,6 +61,14 @@ public:
 	/** Inventory item name of the harvested rose */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Economy")
 	FName RoseItemName = FName("Rose");
+
+	/** Inventory item name of rose seeds (seeds live in the inventory, not a separate counter) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Economy")
+	FName SeedItemName = FName("RoseSeed");
+
+	/** Seeds placed into the inventory on spawn (server only) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Economy")
+	int32 StartingSeedCount = 20;
 
 	/** Money earned per rose sold */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Economy")

@@ -68,12 +68,6 @@ void SFarmHudWidget::Construct(const FArguments& InArgs)
 					.Text(this, &SFarmHudWidget::GetMoneyText)
 					.Font(StatFont)
 				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
-				[
-					SNew(STextBlock)
-					.Text(this, &SFarmHudWidget::GetSeedText)
-					.Font(StatFont)
-				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 16.f, 0.f, 4.f)
 				[
 					SNew(STextBlock)
@@ -144,12 +138,6 @@ FText SFarmHudWidget::GetMoneyText() const
 	return FText::FromString(C ? FString::Printf(TEXT("Para: %d"), C->Money) : TEXT("Para: -"));
 }
 
-FText SFarmHudWidget::GetSeedText() const
-{
-	const AFarmCharacter* C = GetFarmCharacter();
-	return FText::FromString(C ? FString::Printf(TEXT("Tohum: %d"), C->SeedCount) : TEXT("Tohum: -"));
-}
-
 FText SFarmHudWidget::GetInventoryText() const
 {
 	const AFarmCharacter* C = GetFarmCharacter();
@@ -159,6 +147,20 @@ FText SFarmHudWidget::GetInventoryText() const
 		return FText::FromString(TEXT("Bos"));
 	}
 
+	// Friendly display names for known item ids
+	auto DisplayName = [C](FName ItemName) -> FString
+	{
+		if (ItemName == C->SeedItemName)
+		{
+			return TEXT("Gul Tohumu");
+		}
+		if (ItemName == C->RoseItemName)
+		{
+			return TEXT("Gul");
+		}
+		return ItemName.ToString();
+	};
+
 	FString Out;
 	for (const FInventoryItem& Item : Inv->GetItems())
 	{
@@ -166,7 +168,7 @@ FText SFarmHudWidget::GetInventoryText() const
 		{
 			Out += TEXT("\n");
 		}
-		Out += FString::Printf(TEXT("%s x%d"), *Item.ItemName.ToString(), Item.Count);
+		Out += FString::Printf(TEXT("%s x%d"), *DisplayName(Item.ItemName), Item.Count);
 	}
 	return FText::FromString(Out);
 }

@@ -34,15 +34,24 @@ AFarmCharacter::AFarmCharacter()
 	Movement->AirControl = 0.35f;
 
 	bReplicates = true;
-	SeedCount = 20;
 	Money = 0;
+}
+
+void AFarmCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// Give starting seeds on the server. They are inventory items, replicated like any other item.
+	if (HasAuthority() && Inventory && StartingSeedCount > 0)
+	{
+		Inventory->AddItem(SeedItemName, StartingSeedCount);
+	}
 }
 
 void AFarmCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-	DOREPLIFETIME(AFarmCharacter, SeedCount);
 	DOREPLIFETIME(AFarmCharacter, Money);
 }
 
@@ -158,13 +167,13 @@ void AFarmCharacter::ServerPlant_Implementation(FVector SnapLocation, FIntPoint 
 		return;
 	}
 
-	if (SeedCount <= 0)
+	// Seeds are inventory items: consume one from the inventory.
+	if (!Inventory || !Inventory->RemoveItem(SeedItemName, 1))
 	{
-		ClientNotify(TEXT("Tohum kalmadi!"), FLinearColor::Red);
+		ClientNotify(TEXT("Tohum kalmadi! (Shop'tan al)"), FLinearColor::Red);
 		return;
 	}
 
-	SeedCount--;
 	OccupiedCells.Add(Cell);
 
 	FActorSpawnParameters Params;
@@ -232,7 +241,10 @@ void AFarmCharacter::ServerBuySeed_Implementation()
 	}
 
 	Money -= SeedPrice;
-	SeedCount += 1;
+	if (Inventory)
+	{
+		Inventory->AddItem(SeedItemName, 1);
+	}
 	ClientNotify(FString::Printf(TEXT("1 tohum alindi (-%d para)"), SeedPrice), FLinearColor::Green);
 }
 

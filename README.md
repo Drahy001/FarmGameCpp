@@ -7,7 +7,7 @@ This repository contains the C++ implementation of the core grid farming loop:
 - Plant on surfaces tagged `Soil`
 - Snap the hit point to a **50 x 100 cm grid** (Z kept from the ground hit)
 - Reject a second plant on an already occupied grid cell
-- Seed count per player
+- Seeds are inventory items (`RoseSeed`): planting consumes one, the `Shop` adds one
 - Server-authoritative planting and harvesting (works as a listen server for 2-player co-op)
 - Rose growth through 3 stages (5 s per stage), harvest when ripe, regrow after 10 s
 - RepNotify-based visual sync so every client sees the same plant stage
@@ -16,7 +16,7 @@ This repository contains the C++ implementation of the core grid farming loop:
   buy one seed at an actor tagged `Shop` (-5 each)
 - Plant ownership: a planted crop is owned by the player who planted it
   (`SetOwner`) and only that player can harvest it
-- Pure C++ Slate HUD (`SFarmHudWidget`): crosshair, money/seed/inventory panel,
+- Pure C++ Slate HUD (`SFarmHudWidget`): crosshair, money/inventory panel,
   player label, fading toast messages, controls hint
 
 ## Controls
@@ -33,7 +33,7 @@ This repository contains the C++ implementation of the core grid farming loop:
 ```
 Source/FarmGame/
   FarmGameMode.*      GameMode: sets the C++ pawn and HUD
-  FarmHUD.*           Minimal canvas HUD (seed count, harvest count)
+  FarmHUD.*           Hosts the Slate HUD widget in the local player's viewport
   FarmCharacter.*     First-person character: input, raycast, grid snap, sell/buy, RPCs
   InventoryComponent.* UInventoryComponent: replicated item list (FInventoryItem array)
   HUD / UI:           FarmHUD hosts SFarmHudWidget (pure Slate, no UMG asset needed)
@@ -60,17 +60,17 @@ Content/Maps/         FarmMap.umap (Soil floor, Sell crate, Shop stall, sun, sky
    added to the inventory, and a `RegrowDelay` timer restores the ripe stage.
 6. **Inventory & money** - the inventory is replicated (`TArray<FInventoryItem>`; Unreal does not
    support replicating `TMap`). `ServerSell` (actor tagged `Sell`) removes all roses and adds
-   `count * RoseSellPrice` money; `ServerBuySeed` (actor tagged `Shop`) spends `SeedPrice` for one
-   seed. `Money` and `SeedCount` are replicated ints on the character.
+   `count * RoseSellPrice` money; `ServerBuySeed` (actor tagged `Shop`) spends `SeedPrice` and
+   adds one `RoseSeed` to the inventory. `Money` is a replicated int on the character.
 7. **HUD** - `AFarmHUD` adds `SFarmHudWidget` (Slate) to the local player's viewport. The widget
-   reads the local character every frame via attribute lambdas: money, seeds, inventory items,
+   reads the local character every frame via attribute lambdas: money, inventory items,
    player label, and the last toast message (`LastMessage` / `LastMessageTime`).
 
 ## Co-op test
 
 In the editor click the three dots next to **Play** -> set **Number of Players: 2** and
 **Net Mode: Play As Listen Server**, then Play. Two players spawn at `PlayerStart` and
-`PlayerStart2`; each has their own money/seeds/inventory and can only harvest the plants they
+`PlayerStart2`; each has their own money/inventory and can only harvest the plants they
 planted themselves.
 
 ## Build & run
