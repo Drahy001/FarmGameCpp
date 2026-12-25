@@ -172,7 +172,9 @@ void AFarmCharacter::ServerPlant_Implementation(FVector SnapLocation, FIntPoint 
 
 	if (ARose* NewPlant = GetWorld()->SpawnActor<ARose>(ARose::StaticClass(), SnapLocation, FRotator::ZeroRotator, Params))
 	{
-		UE_LOG(LogFarmGame, Log, TEXT("Planted rose at %s (cell %d,%d)"), *SnapLocation.ToString(), Cell.X, Cell.Y);
+		// The planter owns the plant: only this player can harvest it.
+		NewPlant->SetOwner(this);
+		UE_LOG(LogFarmGame, Log, TEXT("Planted rose at %s (cell %d,%d) owner %s"), *SnapLocation.ToString(), Cell.X, Cell.Y, *GetName());
 	}
 }
 
@@ -180,6 +182,13 @@ void AFarmCharacter::ServerHarvest_Implementation(APlant* Plant)
 {
 	if (!Plant)
 	{
+		return;
+	}
+
+	// Only the player who planted it can harvest it.
+	if (!Plant->CanBeHarvestedBy(this))
+	{
+		ClientNotify(TEXT("Bu bitki baska oyuncuya ait!"), FLinearColor::Red);
 		return;
 	}
 
@@ -229,8 +238,8 @@ void AFarmCharacter::ServerBuySeed_Implementation()
 
 void AFarmCharacter::ClientNotify_Implementation(const FString& Message, FLinearColor Color)
 {
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(-1, 2.f, Color.ToFColor(true), Message);
-	}
+	// Shown as a fading toast by the Slate HUD (SFarmHudWidget).
+	LastMessage = Message;
+	LastMessageColor = Color;
+	LastMessageTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 }

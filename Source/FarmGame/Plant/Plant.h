@@ -45,6 +45,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Plant")
 	bool IsRipe() const;
 
+	/** Only the actor that planted this plant (its Owner) may harvest it. Wild plants (no owner) are free for all. */
+	UFUNCTION(BlueprintPure, Category = "Plant")
+	bool CanBeHarvestedBy(const AActor* Harvester) const;
+
 	/** Server only: harvest the plant if ripe. Returns true on success. */
 	bool Harvest();
 

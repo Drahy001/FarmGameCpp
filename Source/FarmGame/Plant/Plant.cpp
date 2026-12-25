@@ -56,6 +56,12 @@ bool APlant::IsRipe() const
 	return StageMeshes.Num() > 0 && GrowthStage >= StageMeshes.Num() - 1 && !bHarvested;
 }
 
+bool APlant::CanBeHarvestedBy(const AActor* Harvester) const
+{
+	const AActor* Planter = GetOwner();
+	return Planter == nullptr || Planter == Harvester;
+}
+
 bool APlant::Harvest()
 {
 	if (!HasAuthority() || !IsRipe())

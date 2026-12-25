@@ -77,6 +77,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Farm")
 	UInventoryComponent* GetInventory() const { return Inventory; }
 
+	/** Last toast message shown on this player's HUD (local, not replicated) */
+	UPROPERTY(Transient)
+	FString LastMessage;
+
+	/** World time when LastMessage was set */
+	UPROPERTY(Transient)
+	float LastMessageTime = -100.f;
+
+	/** Color of LastMessage */
+	UPROPERTY(Transient)
+	FLinearColor LastMessageColor = FLinearColor::White;
+
 protected:
 	/** First person camera */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")

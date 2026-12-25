@@ -6,8 +6,10 @@
 #include "GameFramework/HUD.h"
 #include "FarmHUD.generated.h"
 
+class SFarmHudWidget;
+
 /**
- *  Minimal C++ HUD: shows seed count and harvested count.
+ *  Hosts the pure C++ Slate HUD widget (SFarmHudWidget) in the local player's viewport.
  */
 UCLASS()
 class FARMGAME_API AFarmHUD : public AHUD
@@ -15,5 +17,9 @@ class FARMGAME_API AFarmHUD : public AHUD
 	GENERATED_BODY()
 
 public:
-	virtual void DrawHUD() override;
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	TSharedPtr<SFarmHudWidget> HudWidget;
 };

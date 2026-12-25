@@ -14,7 +14,10 @@ This repository contains the C++ implementation of the core grid farming loop:
 - Replicated per-player inventory (`UInventoryComponent`: `FInventoryItem` array)
 - Money: sell every harvested rose at an actor tagged `Sell` (+10 each),
   buy one seed at an actor tagged `Shop` (-5 each)
-- Minimal canvas HUD: money, seeds, roses
+- Plant ownership: a planted crop is owned by the player who planted it
+  (`SetOwner`) and only that player can harvest it
+- Pure C++ Slate HUD (`SFarmHudWidget`): crosshair, money/seed/inventory panel,
+  player label, fading toast messages, controls hint
 
 ## Controls
 
@@ -33,6 +36,7 @@ Source/FarmGame/
   FarmHUD.*           Minimal canvas HUD (seed count, harvest count)
   FarmCharacter.*     First-person character: input, raycast, grid snap, sell/buy, RPCs
   InventoryComponent.* UInventoryComponent: replicated item list (FInventoryItem array)
+  HUD / UI:           FarmHUD hosts SFarmHudWidget (pure Slate, no UMG asset needed)
   Plant/Plant.*       APlant: growth stages, ripe check, harvest, regrow, replication
   Plant/Rose.*        ARose: data-only subclass with rose stage/harvested meshes
 Config/               DefaultEngine / DefaultGame / DefaultInput
@@ -50,14 +54,24 @@ Content/Maps/         FarmMap.umap (Soil floor, Sell crate, Shop stall, sun, sky
 4. **APlant** - starts at stage 0 and advances every `GrowthInterval` seconds until the last
    stage. `GrowthStage` and `bHarvested` are replicated with `OnRep_VisualState`, which updates
    the static mesh on every client. All timers run only on the server.
-5. **Harvest** - the hit plant is sent to the server via `ServerHarvest`. If `IsRipe()` is true,
-   the harvested mesh is shown, one rose is added to the inventory, and a `RegrowDelay` timer
-   restores the ripe stage.
+5. **Harvest** - the hit plant is sent to the server via `ServerHarvest`. The server checks
+   `Plant->CanBeHarvestedBy(this)` (the plant's `Owner` must be the harvester; wild plants without
+   an owner are free for all). If `IsRipe()` is true, the harvested mesh is shown, one rose is
+   added to the inventory, and a `RegrowDelay` timer restores the ripe stage.
 6. **Inventory & money** - the inventory is replicated (`TArray<FInventoryItem>`; Unreal does not
    support replicating `TMap`). `ServerSell` (actor tagged `Sell`) removes all roses and adds
    `count * RoseSellPrice` money; `ServerBuySeed` (actor tagged `Shop`) spends `SeedPrice` for one
    seed. `Money` and `SeedCount` are replicated ints on the character.
-7. **HUD** - `AFarmHUD::DrawHUD` draws the local player's money, seeds and roses.
+7. **HUD** - `AFarmHUD` adds `SFarmHudWidget` (Slate) to the local player's viewport. The widget
+   reads the local character every frame via attribute lambdas: money, seeds, inventory items,
+   player label, and the last toast message (`LastMessage` / `LastMessageTime`).
+
+## Co-op test
+
+In the editor click the three dots next to **Play** -> set **Number of Players: 2** and
+**Net Mode: Play As Listen Server**, then Play. Two players spawn at `PlayerStart` and
+`PlayerStart2`; each has their own money/seeds/inventory and can only harvest the plants they
+planted themselves.
 
 ## Build & run
 

@@ -45,8 +45,12 @@ add_box("SellCrate", unreal.Vector(150, -100, 50), unreal.Vector(1.0, 1.0, 1.0),
 add_box("ShopStall", unreal.Vector(-150, -100, 75), unreal.Vector(1.5, 1.0, 1.5), "Shop")
 
 # --- Player start ---
-start = eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(0, -300, 120), unreal.Rotator(roll=0, pitch=0, yaw=90))
+start = eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(0, -450, 120), unreal.Rotator(roll=0, pitch=0, yaw=90))
 start.set_actor_label("PlayerStart")
+
+# Second player start for co-op (listen server with 2 players)
+start2 = eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(0, -550, 120), unreal.Rotator(roll=0, pitch=0, yaw=90))
+start2.set_actor_label("PlayerStart2")
 
 les.save_current_level()
 unreal.log("FarmMap created and saved.")
