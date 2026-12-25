@@ -4,8 +4,11 @@ A first-person farming game prototype built from scratch in **Unreal Engine 5.8 
 This repository contains the C++ implementation of the core grid farming loop:
 
 - Raycast from the first-person camera (left mouse button, 300 cm reach, trace complex)
-- Plant on surfaces tagged `Soil`
-- Snap the hit point to a **50 x 100 cm grid** (Z kept from the ground hit)
+- Two separate farm plots (`AFarmPlot`, one per player): each is its own soil slab with its
+  own **50 x 100 cm grid** and its own occupied-cell list
+- The GameMode gives every joining player their own plot and teleports them in front of it
+- Planting on someone else's plot is rejected (`ServerPlant` checks `Plot == MyPlot`)
+- Snap the hit point to the grid of the hit plot (cells clamped one step inside the slab)
 - Reject a second plant on an already occupied grid cell
 - Seeds are inventory items (`RoseSeed`): planting consumes one, the `Shop` adds one
 - Server-authoritative planting and harvesting (works as a listen server for 2-player co-op)
@@ -26,31 +29,35 @@ This repository contains the C++ implementation of the core grid farming loop:
 | `W` `A` `S` `D` | Move |
 | Mouse | Look |
 | `Space` | Jump |
-| Left Mouse Button | Plant on `Soil` / harvest a ripe plant / sell at `Sell` / buy seed at `Shop` |
+| Left Mouse Button | Plant on your plot / harvest a ripe plant / sell at `Sell` / buy seed at `Shop` |
 
 ## Project structure
 
 ```
 Source/FarmGame/
-  FarmGameMode.*      GameMode: sets the C++ pawn and HUD
+  FarmGameMode.*      GameMode: sets the C++ pawn/HUD, assigns each player a farm plot
+  FarmPlot.*          AFarmPlot: per-player soil slab with its own grid and occupied cells
   FarmHUD.*           Hosts the Slate HUD widget in the local player's viewport
+  UI/FarmHudWidget.*  SFarmHudWidget: pure C++ Slate HUD (crosshair, panel, toast)
   FarmCharacter.*     First-person character: input, raycast, grid snap, sell/buy, RPCs
   InventoryComponent.* UInventoryComponent: replicated item list (FInventoryItem array)
-  HUD / UI:           FarmHUD hosts SFarmHudWidget (pure Slate, no UMG asset needed)
   Plant/Plant.*       APlant: growth stages, ripe check, harvest, regrow, replication
   Plant/Rose.*        ARose: data-only subclass with rose stage/harvested meshes
 Config/               DefaultEngine / DefaultGame / DefaultInput
 Scripts/make_map.py   Editor Python script that creates /Game/Maps/FarmMap
-Content/Maps/         FarmMap.umap (Soil floor, Sell crate, Shop stall, sun, sky, PlayerStart)
+Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crate, Shop stall, sun, sky, PlayerStarts)
 ```
 
 ## How it works
 
 1. **Input** - `AFarmCharacter::OnInteractPressed` traces from the camera.
-2. **Soil hit** - the impact point is snapped: `Cell = (round(X / 50), round(Y / 100))`,
-   `SnapLocation = (Cell.X * 50, Cell.Y * 100, ImpactPoint.Z)`.
-3. **ServerPlant (Reliable Server RPC)** - rejects occupied cells (`OccupiedCells`) and players
-   without seeds; otherwise spawns an `ARose` at the snapped location.
+2. **Plot hit** - hitting an `AFarmPlot` converts the impact point to a plot-local cell
+   (`AFarmPlot::WorldToCell`: round relative to the plot origin, clamped inside the slab).
+3. **ServerPlant (Reliable Server RPC)** - takes the hit plot and the cell. The server rejects
+   plots that are not `MyPlot`, occupied cells (`Plot->IsCellOccupied`) and players without
+   seeds; otherwise it occupies the cell and spawns an `ARose` at `Plot->CellToWorld(Cell, PlotZ)`.
+   `AFarmGameMode::HandleStartingNewPlayer` assigns plots in join order (plot 0 = Player 1,
+   plot 1 = Player 2) and teleports the player 760 cm in front of it.
 4. **APlant** - starts at stage 0 and advances every `GrowthInterval` seconds until the last
    stage. `GrowthStage` and `bHarvested` are replicated with `OnRep_VisualState`, which updates
    the static mesh on every client. All timers run only on the server.
@@ -69,9 +76,10 @@ Content/Maps/         FarmMap.umap (Soil floor, Sell crate, Shop stall, sun, sky
 ## Co-op test
 
 In the editor click the three dots next to **Play** -> set **Number of Players: 2** and
-**Net Mode: Play As Listen Server**, then Play. Two players spawn at `PlayerStart` and
-`PlayerStart2`; each has their own money/inventory and can only harvest the plants they
-planted themselves.
+**Net Mode: Play As Listen Server**, then Play. Player 1 spawns in front of `FarmPlot_P1`
+(left) and Player 2 in front of `FarmPlot_P2` (right), with the sell crate and seed shop stall
+between the plots. Each player has their own money/inventory, can only plant on and harvest
+from their own plot, and can only harvest the plants they planted themselves.
 
 ## Build & run
 

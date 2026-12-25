@@ -2,6 +2,7 @@
 
 #include "FarmCharacter.h"
 #include "FarmGame.h"
+#include "FarmPlot.h"
 #include "InventoryComponent.h"
 #include "Plant/Plant.h"
 #include "Plant/Rose.h"
@@ -53,6 +54,12 @@ void AFarmCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AFarmCharacter, Money);
+}
+
+void AFarmCharacter::SetFarmPlot(AFarmPlot* Plot, int32 InPlayerSlot)
+{
+	MyPlot = Plot;
+	PlayerSlot = InPlayerSlot;
 }
 
 void AFarmCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -125,16 +132,11 @@ void AFarmCharacter::OnInteractPressed()
 
 	AActor* HitActor = Hit.GetActor();
 
-	// Planting: surface must be tagged "Soil"
-	if (HitActor->ActorHasTag(SoilTag))
+	// Planting: only on a farm plot. The cell is relative to that plot's origin.
+	if (AFarmPlot* Plot = Cast<AFarmPlot>(HitActor))
 	{
-		// Snap the impact point to the grid; keep Z from the ground hit.
-		const FIntPoint Cell(
-			FMath::RoundToInt(Hit.ImpactPoint.X / GridSizeX),
-			FMath::RoundToInt(Hit.ImpactPoint.Y / GridSizeY));
-		const FVector SnapLocation(Cell.X * GridSizeX, Cell.Y * GridSizeY, Hit.ImpactPoint.Z);
-
-		ServerPlant(SnapLocation, Cell);
+		const FIntPoint Cell = Plot->WorldToCell(Hit.ImpactPoint);
+		ServerPlant(Plot, Cell);
 		return;
 	}
 
@@ -159,9 +161,16 @@ void AFarmCharacter::OnInteractPressed()
 	}
 }
 
-void AFarmCharacter::ServerPlant_Implementation(FVector SnapLocation, FIntPoint Cell)
+void AFarmCharacter::ServerPlant_Implementation(AFarmPlot* Plot, FIntPoint Cell)
 {
-	if (OccupiedCells.Contains(Cell))
+	// Each player may only plant on their own plot.
+	if (!Plot || Plot != MyPlot)
+	{
+		ClientNotify(TEXT("Bu baska oyuncunun tarlasi!"), FLinearColor::Red);
+		return;
+	}
+
+	if (Plot->IsCellOccupied(Cell))
 	{
 		ClientNotify(TEXT("Kare dolu!"), FLinearColor::Red);
 		return;
@@ -174,7 +183,8 @@ void AFarmCharacter::ServerPlant_Implementation(FVector SnapLocation, FIntPoint 
 		return;
 	}
 
-	OccupiedCells.Add(Cell);
+	Plot->OccupyCell(Cell);
+	const FVector SnapLocation = Plot->CellToWorld(Cell, Plot->GetActorLocation().Z);
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -183,7 +193,8 @@ void AFarmCharacter::ServerPlant_Implementation(FVector SnapLocation, FIntPoint 
 	{
 		// The planter owns the plant: only this player can harvest it.
 		NewPlant->SetOwner(this);
-		UE_LOG(LogFarmGame, Log, TEXT("Planted rose at %s (cell %d,%d) owner %s"), *SnapLocation.ToString(), Cell.X, Cell.Y, *GetName());
+		UE_LOG(LogFarmGame, Log, TEXT("Planted rose at %s (plot %d cell %d,%d) owner %s"),
+			*SnapLocation.ToString(), Plot->PlotIndex, Cell.X, Cell.Y, *GetName());
 	}
 }
 

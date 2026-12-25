@@ -8,15 +8,17 @@
 
 class UCameraComponent;
 class UInventoryComponent;
+class AFarmPlot;
 class APlant;
 
 /**
  *  First person farm character.
  *  Left mouse button: raycast from camera ->
- *    - actor tagged "Soil"  : snap the hit point to the 50x100 grid, plant on server
- *    - actor tagged "Sell"  : sell all roses on server
- *    - actor tagged "Shop"  : buy one seed on server
- *    - a plant              : harvest it on server
+ *    - an AFarmPlot           : snap the hit point to that plot's 50x100 grid, plant on server
+ *                               (only the plot owner may plant there)
+ *    - actor tagged "Sell"    : sell all roses on server
+ *    - actor tagged "Shop"    : buy one seed on server
+ *    - a plant                : harvest it on server
  */
 UCLASS()
 class FARMGAME_API AFarmCharacter : public ACharacter
@@ -34,21 +36,20 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Farm")
 	int32 Money;
 
-	/** Grid cell width on X axis (cm) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Grid")
-	float GridSizeX = 50.f;
-
-	/** Grid cell width on Y axis (cm) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Grid")
-	float GridSizeY = 100.f;
-
 	/** Max distance of the planting raycast (cm) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Grid")
 	float PlantReach = 300.f;
 
-	/** Tag that marks a plantable surface */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Grid")
-	FName SoilTag = FName("Soil");
+	/** 0 = first player's plot, 1 = second player's plot (set by the GameMode) */
+	UPROPERTY(BlueprintReadOnly, Category = "Farm")
+	int32 PlayerSlot = 0;
+
+	/** This player's own farm plot (set by the GameMode on the server) */
+	UPROPERTY(BlueprintReadOnly, Category = "Farm")
+	TObjectPtr<AFarmPlot> MyPlot;
+
+	/** Called by the GameMode: assign this player's own farm plot */
+	void SetFarmPlot(AFarmPlot* Plot, int32 InPlayerSlot);
 
 	/** Tag that marks a sell point (sells every rose in the inventory) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Tags")
@@ -103,9 +104,6 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Farm")
 	TObjectPtr<UInventoryComponent> Inventory;
 
-	/** Grid cells that already have a plant. Server-side only. */
-	TSet<FIntPoint> OccupiedCells;
-
 	// Input handlers
 	void MoveForward(float Value);
 	void MoveRight(float Value);
@@ -113,9 +111,9 @@ protected:
 	void LookUp(float Value);
 	void OnInteractPressed();
 
-	/** Ask the server to plant at a snapped grid cell */
+	/** Ask the server to plant on the given plot at a grid cell (relative to that plot) */
 	UFUNCTION(Server, Reliable)
-	void ServerPlant(FVector SnapLocation, FIntPoint Cell);
+	void ServerPlant(AFarmPlot* Plot, FIntPoint Cell);
 
 	/** Ask the server to harvest a plant */
 	UFUNCTION(Server, Reliable)

@@ -10,13 +10,14 @@ les.new_level(MAP_PATH)
 
 # NOTE: unreal.Rotator positional args are (roll, pitch, yaw) - always use keywords here.
 
-# --- Soil floor (6000 x 6000 cm, top surface at Z = 0) ---
-floor = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, -50), unreal.Rotator(roll=0, pitch=0, yaw=0))
-floor.set_actor_label("SoilFloor")
-floor.set_actor_scale3d(unreal.Vector(60, 60, 1))
 cube = unreal.load_asset("/Engine/BasicShapes/Cube")
-floor.static_mesh_component.set_static_mesh(cube)
-floor.set_editor_property("tags", [unreal.Name("Soil")])
+
+# --- Ground (decorative, NOT plantable: only AFarmPlot slabs accept plants) ---
+ground = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, -50), unreal.Rotator(roll=0, pitch=0, yaw=0))
+ground.set_actor_label("GroundFloor")
+ground.set_actor_scale3d(unreal.Vector(80, 80, 1))
+ground.static_mesh_component.set_static_mesh(cube)
+ground.set_editor_property("tags", [unreal.Name("Ground")])
 
 # --- Sun ---
 sun = eas.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 1000), unreal.Rotator(roll=0, pitch=-45, yaw=30))
@@ -32,7 +33,18 @@ sky.set_actor_label("SkyLight")
 sky.light_component.set_mobility(unreal.ComponentMobility.MOVABLE)
 sky.light_component.set_editor_property("real_time_capture", True)
 
-# --- Sell crate (tag "Sell") and seed shop stall (tag "Shop") ---
+# --- Farm plots: one per player (AFarmPlot has its own soil slab, grid and occupied cells) ---
+farm_plot_class = unreal.load_class(None, "/Script/FarmGame.FarmPlot")
+if farm_plot_class is None:
+    unreal.log_error("FarmPlot class not found - build the C++ module first!")
+else:
+    for index, x in ((0, -600.0), (1, 600.0)):
+        plot = eas.spawn_actor_from_class(farm_plot_class, unreal.Vector(x, 0.0, 1.0), unreal.Rotator(roll=0, pitch=0, yaw=0))
+        plot.set_actor_label("FarmPlot_P%d" % (index + 1))
+        plot.set_editor_property("plot_index", index)
+        unreal.log("FarmPlot_P%d spawned at %s" % (index + 1, plot.get_actor_location()))
+
+# --- Sell crate (tag "Sell") and seed shop stall (tag "Shop") between the plots ---
 def add_box(label, location, scale, tag):
     actor = eas.spawn_actor_from_class(unreal.StaticMeshActor, location, unreal.Rotator(roll=0, pitch=0, yaw=0))
     actor.set_actor_label(label)
@@ -41,15 +53,14 @@ def add_box(label, location, scale, tag):
     actor.set_editor_property("tags", [unreal.Name(tag)])
     return actor
 
-add_box("SellCrate", unreal.Vector(150, -100, 50), unreal.Vector(1.0, 1.0, 1.0), "Sell")
-add_box("ShopStall", unreal.Vector(-150, -100, 75), unreal.Vector(1.5, 1.0, 1.5), "Shop")
+add_box("SellCrate", unreal.Vector(0, -600, 50), unreal.Vector(1.0, 1.0, 1.0), "Sell")
+add_box("ShopStall", unreal.Vector(0, 0, 75), unreal.Vector(1.5, 1.0, 1.5), "Shop")
 
-# --- Player start ---
-start = eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(0, -450, 120), unreal.Rotator(roll=0, pitch=0, yaw=90))
+# --- Player starts (the GameMode teleports each player in front of their own plot) ---
+start = eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(-600, -850, 120), unreal.Rotator(roll=0, pitch=0, yaw=90))
 start.set_actor_label("PlayerStart")
 
-# Second player start for co-op (listen server with 2 players)
-start2 = eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(0, -550, 120), unreal.Rotator(roll=0, pitch=0, yaw=90))
+start2 = eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(600, -850, 120), unreal.Rotator(roll=0, pitch=0, yaw=90))
 start2.set_actor_label("PlayerStart2")
 
 les.save_current_level()
