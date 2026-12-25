@@ -1,0 +1,83 @@
+# FarmGame (C++)
+
+A first-person farming game prototype built from scratch in **Unreal Engine 5.8 with C++**.
+This repository contains the C++ implementation of the core grid farming loop:
+
+- Raycast from the first-person camera (left mouse button, 300 cm reach, trace complex)
+- Plant on surfaces tagged `Soil`
+- Snap the hit point to a **50 x 100 cm grid** (Z kept from the ground hit)
+- Reject a second plant on an already occupied grid cell
+- Seed count per player
+- Server-authoritative planting and harvesting (works as a listen server for 2-player co-op)
+- Rose growth through 3 stages (5 s per stage), harvest when ripe, regrow after 10 s
+- RepNotify-based visual sync so every client sees the same plant stage
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| `W` `A` `S` `D` | Move |
+| Mouse | Look |
+| `Space` | Jump |
+| Left Mouse Button | Plant on `Soil` / harvest a ripe plant |
+
+## Project structure
+
+```
+Source/FarmGame/
+  FarmGameMode.*      GameMode: sets the C++ pawn and HUD
+  FarmHUD.*           Minimal canvas HUD (seed count, harvest count)
+  FarmCharacter.*     First-person character: input, raycast, grid snap, RPCs
+  Plant/Plant.*       APlant: growth stages, ripe check, harvest, regrow, replication
+  Plant/Rose.*        ARose: data-only subclass with rose stage/harvested meshes
+Config/               DefaultEngine / DefaultGame / DefaultInput
+Scripts/make_map.py   Editor Python script that creates /Game/Maps/FarmMap
+Content/Maps/         FarmMap.umap (floor tagged "Soil", sun, sky, PlayerStart)
+```
+
+## How it works
+
+1. **Input** - `AFarmCharacter::OnInteractPressed` traces from the camera.
+2. **Soil hit** - the impact point is snapped: `Cell = (round(X / 50), round(Y / 100))`,
+   `SnapLocation = (Cell.X * 50, Cell.Y * 100, ImpactPoint.Z)`.
+3. **ServerPlant (Reliable Server RPC)** - rejects occupied cells (`OccupiedCells`) and players
+   without seeds; otherwise spawns an `ARose` at the snapped location.
+4. **APlant** - starts at stage 0 and advances every `GrowthInterval` seconds until the last
+   stage. `GrowthStage` and `bHarvested` are replicated with `OnRep_VisualState`, which updates
+   the static mesh on every client. All timers run only on the server.
+5. **Harvest** - the hit plant is sent to the server via `ServerHarvest`. If `IsRipe()` is true,
+   the harvested mesh is shown and a `RegrowDelay` timer restores the ripe stage.
+6. **HUD** - `AFarmHUD::DrawHUD` draws the local player's seed and harvest counts.
+
+## Build & run
+
+1. Install Unreal Engine 5.8 and a supported C++ toolchain (Visual Studio 2022+ with the
+   "Game development with C++" workload).
+2. Right-click `FarmGame.uproject` -> **Generate Visual Studio project files**.
+3. Build the `FarmGameEditor` target (or open the project and let the editor compile it).
+4. Open `/Game/Maps/FarmMap` and press **Play**.
+
+To regenerate the test map:
+
+```
+UnrealEditor-Cmd.exe FarmGame.uproject -ExecutePythonScript=Scripts/make_map.py -unattended -nosplash
+```
+
+## Content notice
+
+The rose meshes/materials used by `ARose` come from the paid **Ultimate Farming** pack
+(CropCraft Studios) and are **not included** in this repository. The `Content/UltimateFarming`
+folder is git-ignored. To run the game locally, copy the following assets from your own licensed
+copy of the pack into `Content/UltimateFarming/`:
+
+- `Meshes/SM_Rose_Starter`, `SM_Rose_B`, `SM_Rose_C`, `SM_Rose_C_Harvested`, `SM_Rose_A_Harvested`
+- `Materials/` (including `MasterMaterials/M_Foliage`), `MI_Rose*`, `MI_GreenSappling_A`
+- The textures referenced by those materials
+
+If the meshes are missing the project still compiles and runs; plants simply have no visible mesh.
+To use your own crops, subclass `APlant` and fill `StageMeshes` / `HarvestedMeshes` in the
+constructor or in the editor.
+
+## License
+
+MIT - see [LICENSE](LICENSE).

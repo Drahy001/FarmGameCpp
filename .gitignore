@@ -1,0 +1,30 @@
+# Unreal Engine generated folders
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.xcodeproj
+*.xcworkspace
+
+# Third-party / licensed content (not redistributable)
+Content/UltimateFarming/
+Content/Characters/
+Content/FirstPerson/
+Content/Input/
+Content/LevelPrototyping/
+Content/Blueprint/
+Content/__ExternalActors__/
+Content/__ExternalObjects__/
+Content/Developers/
+
+# Local tooling
+.mcp.json

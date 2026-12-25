@@ -1,0 +1,191 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "FarmCharacter.h"
+#include "FarmGame.h"
+#include "Plant/Plant.h"
+#include "Plant/Rose.h"
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/InputComponent.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Controller.h"
+#include "Net/UnrealNetwork.h"
+
+AFarmCharacter::AFarmCharacter()
+{
+	GetCapsuleComponent()->InitCapsuleSize(34.f, 96.f);
+
+	FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
+	FirstPersonCamera->SetupAttachment(GetCapsuleComponent());
+	FirstPersonCamera->SetRelativeLocation(FVector(0.f, 0.f, 64.f));
+	FirstPersonCamera->bUsePawnControlRotation = true;
+
+	bUseControllerRotationYaw = true;
+
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->MaxWalkSpeed = 400.f;
+	Movement->JumpZVelocity = 420.f;
+	Movement->AirControl = 0.35f;
+
+	bReplicates = true;
+	SeedCount = 20;
+	HarvestedCount = 0;
+}
+
+void AFarmCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(AFarmCharacter, SeedCount);
+	DOREPLIFETIME(AFarmCharacter, HarvestedCount);
+}
+
+void AFarmCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+{
+	Super::SetupPlayerInputComponent(PlayerInputComponent);
+
+	PlayerInputComponent->BindAxis(TEXT("MoveForward"), this, &AFarmCharacter::MoveForward);
+	PlayerInputComponent->BindAxis(TEXT("MoveRight"), this, &AFarmCharacter::MoveRight);
+	PlayerInputComponent->BindAxis(TEXT("Turn"), this, &AFarmCharacter::Turn);
+	PlayerInputComponent->BindAxis(TEXT("LookUp"), this, &AFarmCharacter::LookUp);
+
+	PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AFarmCharacter::Jump);
+	PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Released, this, &AFarmCharacter::StopJumping);
+	PlayerInputComponent->BindKey(FInputChord(EKeys::LeftMouseButton), IE_Pressed, this, &AFarmCharacter::OnInteractPressed);
+}
+
+void AFarmCharacter::MoveForward(float Value)
+{
+	if (!Controller || Value == 0.f)
+	{
+		return;
+	}
+
+	const FRotator YawRotation(0.f, Controller->GetControlRotation().Yaw, 0.f);
+	AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X), Value);
+}
+
+void AFarmCharacter::MoveRight(float Value)
+{
+	if (!Controller || Value == 0.f)
+	{
+		return;
+	}
+
+	const FRotator YawRotation(0.f, Controller->GetControlRotation().Yaw, 0.f);
+	AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y), Value);
+}
+
+void AFarmCharacter::Turn(float Value)
+{
+	AddControllerYawInput(Value);
+}
+
+void AFarmCharacter::LookUp(float Value)
+{
+	AddControllerPitchInput(Value);
+}
+
+void AFarmCharacter::TraceFromCamera(FHitResult& OutHit, FVector& OutStart, FVector& OutEnd) const
+{
+	OutStart = FirstPersonCamera->GetComponentLocation();
+	OutEnd = OutStart + FirstPersonCamera->GetForwardVector() * PlantReach;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(FarmPlantTrace), /*bTraceComplex*/ true, this);
+	GetWorld()->LineTraceSingleByChannel(OutHit, OutStart, OutEnd, ECC_Visibility, Params);
+
+	DrawDebugLine(GetWorld(), OutStart, OutEnd, OutHit.bBlockingHit ? FColor::Green : FColor::Red, false, 0.5f, 0, 1.f);
+}
+
+void AFarmCharacter::OnInteractPressed()
+{
+	FHitResult Hit;
+	FVector Start, End;
+	TraceFromCamera(Hit, Start, End);
+
+	if (!Hit.bBlockingHit || !Hit.GetActor())
+	{
+		return;
+	}
+
+	AActor* HitActor = Hit.GetActor();
+
+	// Planting: surface must be tagged "Soil"
+	if (HitActor->ActorHasTag(SoilTag))
+	{
+		// Snap the impact point to the grid; keep Z from the ground hit.
+		const FIntPoint Cell(
+			FMath::RoundToInt(Hit.ImpactPoint.X / GridSizeX),
+			FMath::RoundToInt(Hit.ImpactPoint.Y / GridSizeY));
+		const FVector SnapLocation(Cell.X * GridSizeX, Cell.Y * GridSizeY, Hit.ImpactPoint.Z);
+
+		ServerPlant(SnapLocation, Cell);
+		return;
+	}
+
+	// Harvesting: target must be a plant
+	if (APlant* Plant = Cast<APlant>(HitActor))
+	{
+		ServerHarvest(Plant);
+	}
+}
+
+void AFarmCharacter::ServerPlant_Implementation(FVector SnapLocation, FIntPoint Cell)
+{
+	if (OccupiedCells.Contains(Cell))
+	{
+		ClientNotify(TEXT("Kare dolu!"), FLinearColor::Red);
+		return;
+	}
+
+	if (SeedCount <= 0)
+	{
+		ClientNotify(TEXT("Tohum kalmadi!"), FLinearColor::Red);
+		return;
+	}
+
+	SeedCount--;
+	OccupiedCells.Add(Cell);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	if (ARose* NewPlant = GetWorld()->SpawnActor<ARose>(ARose::StaticClass(), SnapLocation, FRotator::ZeroRotator, Params))
+	{
+		UE_LOG(LogFarmGame, Log, TEXT("Planted rose at %s (cell %d,%d)"), *SnapLocation.ToString(), Cell.X, Cell.Y);
+	}
+}
+
+void AFarmCharacter::ServerHarvest_Implementation(APlant* Plant)
+{
+	if (!Plant)
+	{
+		return;
+	}
+
+	if (Plant->Harvest())
+	{
+		AddHarvest(1);
+		ClientNotify(TEXT("Gul hasat edildi!"), FLinearColor::Green);
+	}
+	else
+	{
+		ClientNotify(TEXT("Gul henuz olgun degil."), FLinearColor::Yellow);
+	}
+}
+
+void AFarmCharacter::ClientNotify_Implementation(const FString& Message, FLinearColor Color)
+{
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 2.f, Color.ToFColor(true), Message);
+	}
+}
+
+void AFarmCharacter::AddHarvest(int32 Amount)
+{
+	HarvestedCount += Amount;
+}
