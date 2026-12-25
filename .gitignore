@@ -28,3 +28,7 @@ Content/Developers/
 
 # Local tooling
 .mcp.json
+
+# Accidental nested clones made by GitHub Desktop
+/FarmGameCpp/
+/FarmGameCpp1/
