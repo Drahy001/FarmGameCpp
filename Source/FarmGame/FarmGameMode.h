@@ -84,6 +84,10 @@ private:
 	/** Periodic autosave timer callback */
 	void AutoSaveTick();
 
+	/** Dev launch option: -FarmScreenshot=<file> (+ -FarmScreenshotDelay=N, -FarmShotYaw=deg, -FarmShotPitch=deg, -FarmScreenshotQuit) */
+	void TakeDevScreenshot();
+	void QuitAfterDevScreenshot();
+
 	UPROPERTY()
 	TArray<TObjectPtr<AFarmPlot>> FarmPlots;
 
@@ -101,4 +105,8 @@ private:
 	TArray<FFarmPlayerSaveData> PlayerData;
 
 	FTimerHandle AutoSaveTimerHandle;
+
+	FTimerHandle DevScreenshotTimerHandle;
+	FString DevScreenshotPath;
+	bool bQuitAfterDevScreenshot = false;
 };

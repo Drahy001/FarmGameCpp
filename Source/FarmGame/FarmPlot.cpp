@@ -3,6 +3,8 @@
 #include "FarmPlot.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
 AFarmPlot::AFarmPlot()
@@ -21,6 +23,13 @@ AFarmPlot::AFarmPlot()
 		SoilMesh->SetStaticMesh(CubeMesh.Object);
 	}
 
+	// Tilled soil look from the Ultimate Farming pack (darkened + tiled smaller in BeginPlay).
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SoilMaterial(TEXT("/Game/UltimateFarming/Materials/MI_FertileGround.MI_FertileGround"));
+	if (SoilMaterial.Succeeded())
+	{
+		SoilMesh->SetMaterial(0, SoilMaterial.Object);
+	}
+
 	SoilMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	SoilMesh->SetCollisionResponseToAllChannels(ECR_Block);
 
@@ -28,6 +37,26 @@ AFarmPlot::AFarmPlot()
 	Tags.Add(FName("Soil"));
 
 	bReplicates = true;
+}
+
+void AFarmPlot::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// Make the plot read as dark tilled soil on the lighter straw ground: same material as
+	// the Ultimate Farming fertile ground, but darker and tiled more tightly.
+	if (SoilMesh)
+	{
+		if (UMaterialInterface* BaseMaterial = SoilMesh->GetMaterial(0))
+		{
+			if (UMaterialInstanceDynamic* SoilMID = UMaterialInstanceDynamic::Create(BaseMaterial, this))
+			{
+				SoilMID->SetScalarParameterValue(TEXT("Brightness"), 0.32f);
+				SoilMID->SetScalarParameterValue(TEXT("UV"), 9.f);
+				SoilMesh->SetMaterial(0, SoilMID);
+			}
+		}
+	}
 }
 
 FIntPoint AFarmPlot::WorldToCell(const FVector& WorldLocation) const

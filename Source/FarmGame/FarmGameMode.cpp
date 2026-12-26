@@ -15,6 +15,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "TimerManager.h"
+#include "UnrealClient.h"
 
 namespace
 {
@@ -76,6 +77,69 @@ void AFarmGameMode::BeginPlay()
 	{
 		GetWorldTimerManager().SetTimer(AutoSaveTimerHandle, this, &AFarmGameMode::AutoSaveTick, AutoSaveIntervalSeconds, true, AutoSaveIntervalSeconds);
 	}
+
+	// Dev launch option for automated visual checks:
+	//   -FarmScreenshot=C:\path\shot.png [-FarmScreenshotDelay=5] [-FarmShotYaw=40] [-FarmShotPitch=-15] [-FarmScreenshotQuit]
+	FString CmdScreenshotPath;
+	if (FParse::Value(FCommandLine::Get(), TEXT("FarmScreenshot="), CmdScreenshotPath) && !CmdScreenshotPath.IsEmpty())
+	{
+		DevScreenshotPath = CmdScreenshotPath;
+		bQuitAfterDevScreenshot = FParse::Param(FCommandLine::Get(), TEXT("FarmScreenshotQuit"));
+		float ScreenshotDelay = 5.f;
+		FParse::Value(FCommandLine::Get(), TEXT("FarmScreenshotDelay="), ScreenshotDelay);
+		GetWorldTimerManager().SetTimer(DevScreenshotTimerHandle, this, &AFarmGameMode::TakeDevScreenshot, FMath::Max(0.2f, ScreenshotDelay), false);
+	}
+}
+
+void AFarmGameMode::TakeDevScreenshot()
+{
+	// Optional camera angle overrides for the shot (degrees), applied to the host's view first.
+	float ShotYawOffset = 0.f;
+	float ShotPitch = 0.f;
+	const bool bHasYaw = FParse::Value(FCommandLine::Get(), TEXT("FarmShotYaw="), ShotYawOffset);
+	const bool bHasPitch = FParse::Value(FCommandLine::Get(), TEXT("FarmShotPitch="), ShotPitch);
+
+	if ((bHasYaw || bHasPitch) && GetWorld())
+	{
+		for (FConstPlayerControllerIterator It(GetWorld()->GetPlayerControllerIterator()); It; ++It)
+		{
+			APlayerController* PC = It->Get();
+			if (PC && PC->IsLocalController() && PC->GetPawn())
+			{
+				FRotator ViewRotation = PC->GetControlRotation();
+				if (bHasYaw)
+				{
+					ViewRotation.Yaw += ShotYawOffset;
+				}
+				if (bHasPitch)
+				{
+					ViewRotation.Pitch = ShotPitch;
+				}
+				PC->SetControlRotation(ViewRotation);
+			}
+		}
+	}
+
+	if (GetWorld())
+	{
+		FTimerHandle CaptureTimer;
+		GetWorldTimerManager().SetTimer(CaptureTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			FScreenshotRequest::RequestScreenshot(DevScreenshotPath, true, false);
+			UE_LOG(LogFarmGame, Log, TEXT("Dev screenshot requested: %s"), *DevScreenshotPath);
+
+			if (bQuitAfterDevScreenshot && GetWorld())
+			{
+				FTimerHandle QuitTimer;
+				GetWorldTimerManager().SetTimer(QuitTimer, this, &AFarmGameMode::QuitAfterDevScreenshot, 2.5f, false);
+			}
+		}), 0.6f, false);
+	}
+}
+
+void AFarmGameMode::QuitAfterDevScreenshot()
+{
+	FPlatformMisc::RequestExitWithStatus(false, 0);
 }
 
 void AFarmGameMode::Tick(float DeltaSeconds)

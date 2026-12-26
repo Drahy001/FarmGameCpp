@@ -22,6 +22,8 @@ class FARMGAME_API AFarmPlot : public AActor
 public:
 	AFarmPlot();
 
+	virtual void BeginPlay() override;
+
 	/** 0 = Player 1's plot, 1 = Player 2's plot */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Farm")
 	int32 PlotIndex = 0;

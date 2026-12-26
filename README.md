@@ -36,6 +36,12 @@ This repository contains the C++ implementation of the core grid farming loop:
   `Devam et` (continue) or `Yeni oyun` (new game) on the HUD prompt
 - Pure C++ Slate HUD (`SFarmHudWidget`): crosshair, money/inventory panel,
   day + clock and player label, fading toast messages, bottom seed hotbar, controls hint
+- Dressed map (`Scripts/make_map.py`): the farmyard is built from Ultimate Farming meshes -
+  a crate stack full of roses marked `Sell`, a produce counter with baskets (`Shop`), a wooden
+  bed (`Bed`), a wooden fence around the yard, raised vegetable beds, and a backdrop with wheat,
+  sunflowers, corn, pumpkins and the greenhouse. A ring of Frostscape hemlock trees, bushes,
+  ferns, grass tufts, rocks and cliffs surrounds the yard. Farm plots wear the tilled-soil
+  material from the pack (darkened and tiled), and the ground uses its grass/dirt material.
 
 ## Controls
 
@@ -54,7 +60,7 @@ Source/FarmGame/
   FarmGameMode.*      GameMode: pawn/HUD/GameState, plot assignment, save/load, Continue/New game prompt
   FarmGameState.*     AFarmGameState: replicated day counter, 24h clock, sleep, sun/day-night light
   FarmSaveGame.*      UFarmSaveGame: save data structs (plants + players + day/time)
-  FarmPlot.*          AFarmPlot: per-player soil slab with its own grid and occupied cells
+  FarmPlot.*          AFarmPlot: per-player soil slab with its own grid and occupied cells (soil material)
   FarmHUD.*           Hosts the Slate HUD widget in the local player's viewport
   UI/FarmHudWidget.*  SFarmHudWidget: pure C++ Slate HUD (crosshair, panel, toast)
   FarmCharacter.*     First-person character: input, raycast, grid snap, sell/buy, RPCs
@@ -63,7 +69,8 @@ Source/FarmGame/
   Plant/Rose.*        ARose: data-only subclass with rose stage/harvested meshes
 Config/               DefaultEngine / DefaultGame / DefaultInput
 Scripts/make_map.py   Editor Python script that creates /Game/Maps/FarmMap
-Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crate, Shop stall, Bed, Sun, Moon, sky, PlayerStarts)
+Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crates, Shop counter, Bed, Sun, Moon,
+                      fence, raised beds, backdrop fields, greenhouse, Frostscape forest, sky, PlayerStarts)
 ```
 
 ## How it works
@@ -148,6 +155,9 @@ Append any of these to the launch command line (standalone `-game` or `UnrealEdi
 | `-FarmDayLength=60` | Real seconds for a full day (default `240`; `60` = fast cycle) |
 | `-FarmStartDay=3` | Start on a later day number |
 | `-FarmAutoSave=15` | Seconds between automatic saves (default `60`; `0` = only on sleep and exit) |
+| `-FarmScreenshot=C:\shots\farm.png` | Dev helper: write an in-game screenshot after `-FarmScreenshotDelay=5` seconds |
+| `-FarmShotYaw=40` / `-FarmShotPitch=-10` | Dev helper: turn the host camera (degrees) before the `-FarmScreenshot` capture |
+| `-FarmScreenshotQuit` | Dev helper: exit the game right after the `-FarmScreenshot` capture |
 
 Example (PowerShell):
 
@@ -185,16 +195,30 @@ UnrealEditor-Cmd.exe FarmGame.uproject -ExecutePythonScript=Scripts/make_map.py 
 
 ## Content notice
 
-The rose meshes/materials used by `ARose` come from the paid **Ultimate Farming** pack
-(CropCraft Studios) and are **not included** in this repository. The `Content/UltimateFarming`
-folder is git-ignored. To run the game locally, copy the following assets from your own licensed
-copy of the pack into `Content/UltimateFarming/`:
+The rose and farm meshes/materials come from the paid **Ultimate Farming** pack and the
+**Frostscape** environment pack (CropCraft Studios) and are **not included** in this repository.
+The `Content/UltimateFarming` and `Content/Frostscape` folders are git-ignored. To run the game
+locally, copy the assets from your own licensed copy of the packs into `Content/UltimateFarming/`
+and `Content/Frostscape/`.
+
+From **Ultimate Farming**:
 
 - `Meshes/SM_Rose_Starter`, `SM_Rose_B`, `SM_Rose_C`, `SM_Rose_C_Harvested`, `SM_Rose_A_Harvested`
-- `Materials/` (including `MasterMaterials/M_Foliage`), `MI_Rose*`, `MI_GreenSappling_A`
-- The textures referenced by those materials
+- `Meshes/` props used by the map: `SM_WoodenCrate`, `SM_Fence`, `SM_Planter_A_03`, `SM_GreenHouse`,
+  `SM_GreenHouse_Barrel`, `SM_GreenHouse_Basket`, `SM_GreenHouse_Watercan`, `SM_Wheat_D`,
+  `SM_Sunflower_C`, `SM_Corn_C`, `SM_Pumpkin_A`, `SM_Tomatoes_C`, `SM_Strawberry_A`,
+  `SM_Lettuce_C`, `SM_Pepper_C`, `SM_Load_of_Tomatoes_A`, `SM_Load_of_Pepper`, `SM_Load_of_Grape`
+- `Materials/` (including `MasterMaterials/M_Foliage`, `M_Showcase`), `MI_Rose*`,
+  `MI_GreenSappling_A`, `MI_Planter_A`, `MI_Ground`, `MI_FertileGround` and the textures they use
 
-If the meshes are missing the project still compiles and runs; plants simply have no visible mesh.
+From **Frostscape**:
+
+- `Meshes/SM_Hemlock_A..F`, `SM_Bush_A..D`, `SM_Fern_A..D`, `SM_Grass_A/B`, `SM_Rock_A..F`,
+  `SM_Branch_A..E`, `SM_DeadTree`, `SM_Cliff_01..04`
+- `Materials/` and `Textures/` they reference
+
+If the meshes are missing the project still compiles and runs; plants simply have no visible mesh
+and the map generator falls back to the engine cube for missing props.
 To use your own crops, subclass `APlant` and fill `StageMeshes` / `HarvestedMeshes` in the
 constructor or in the editor.
 
