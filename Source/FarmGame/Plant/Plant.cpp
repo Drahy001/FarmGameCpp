@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Plant.h"
+#include "../FarmCharacter.h"
 #include "../FarmGame.h"
 #include "../FarmGameState.h"
 #include "Components/StaticMeshComponent.h"
@@ -30,6 +31,7 @@ void APlant::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimePr
 
 	DOREPLIFETIME(APlant, GrowthStage);
 	DOREPLIFETIME(APlant, bHarvested);
+	DOREPLIFETIME(APlant, PlanterSlot);
 }
 
 void APlant::BeginPlay()
@@ -40,6 +42,7 @@ void APlant::BeginPlay()
 	{
 		GrowthStage = 0;
 		bHarvested = false;
+		PlanterSlot = -1;
 		StageDays = 0;
 		HarvestedDays = 0;
 		LastSeenDay = GetCurrentDay();
@@ -52,6 +55,16 @@ void APlant::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	SyncToCurrentDay();
+}
+
+void APlant::SyncToCurrentDay()
+{
 	if (!HasAuthority())
 	{
 		return;
@@ -80,8 +93,58 @@ bool APlant::IsRipe() const
 
 bool APlant::CanBeHarvestedBy(const AActor* Harvester) const
 {
+	// Saved plants (and newly planted ones) know their planter by player slot, which survives save/load
+	// even before the owner's character exists again.
+	if (PlanterSlot >= 0)
+	{
+		const AFarmCharacter* Character = Cast<AFarmCharacter>(Harvester);
+		return Character != nullptr && Character->PlayerSlot == PlanterSlot;
+	}
+
 	const AActor* Planter = GetOwner();
 	return Planter == nullptr || Planter == Harvester;
+}
+
+void APlant::SetPlanter(AActor* InPlanter, int32 InPlanterSlot)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	SetOwner(InPlanter);
+	PlanterSlot = InPlanterSlot;
+}
+
+void APlant::SetPlanterSlot(int32 InPlanterSlot)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	PlanterSlot = InPlanterSlot;
+}
+
+void APlant::SetPlotCell(int32 InPlotIndex, const FIntPoint& InCell)
+{
+	PlotIndex = InPlotIndex;
+	Cell = InCell;
+}
+
+void APlant::RestoreState(int32 InGrowthStage, bool bInHarvested, int32 InStageDays, int32 InHarvestedDays, int32 InLastSeenDay)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	GrowthStage = FMath::Clamp(InGrowthStage, 0, FMath::Max(0, StageMeshes.Num() - 1));
+	bHarvested = bInHarvested;
+	StageDays = FMath::Max(0, InStageDays);
+	HarvestedDays = FMath::Max(0, InHarvestedDays);
+	LastSeenDay = InLastSeenDay;
+	ApplyMesh();
 }
 
 bool APlant::Harvest()

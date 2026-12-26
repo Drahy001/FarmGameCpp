@@ -8,7 +8,7 @@
 
 /**
  *  Rose plant: data only subclass of APlant that fills in the rose stage meshes.
- *  Starter -> B -> C (ripe) -> harvested C -> ripe again after RegrowDelay.
+ *  Starter -> B -> leafy C (harvested mesh, no roses) -> C (blooming/ripe) -> harvested C -> ripe again after RegrowDays.
  */
 UCLASS()
 class FARMGAME_API ARose : public APlant

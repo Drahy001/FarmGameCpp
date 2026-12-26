@@ -50,6 +50,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool RemoveItem(FName ItemName, int32 Amount = 1);
 
+	/** Removes every item (used when loading a save or starting a new game). Server side. */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void ClearItems();
+
 	/** How many of ItemName the player owns */
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	int32 GetItemCount(FName ItemName) const;

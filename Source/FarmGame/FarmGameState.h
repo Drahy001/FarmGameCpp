@@ -68,6 +68,15 @@ public:
 	/** Server only: change how many real seconds a full day takes (used by the dev console commands) */
 	void SetDayLength(float NewSeconds);
 
+	/** Server only: freeze/unfreeze the clock (paused while the host chooses Continue / New game) */
+	void SetClockPaused(bool bPaused) { bClockPaused = bPaused; }
+
+	/** Server only: jump to a saved day and time (used when loading a save) */
+	void RestoreTime(int32 InDay, float InHour);
+
+	/** Server only: back to the initial day/time (used by "Yeni oyun") */
+	void ResetToNewGame();
+
 	/** Sun height in [-1, 1]: 0 at 06:00 and 18:00, 1 at noon, -1 at midnight */
 	UFUNCTION(BlueprintPure, Category = "Farm|Day")
 	float GetSunElevation() const;
@@ -89,4 +98,11 @@ private:
 
 	/** True once we looked for a "Moon" actor (so we do not scan the level every tick) */
 	bool bMoonSearched = false;
+
+	/** Server only: clock does not advance while true (save prompt is open) */
+	bool bClockPaused = false;
+
+	/** Day/time the world started with (after launch option overrides), restored by ResetToNewGame */
+	int32 InitialDay = 1;
+	float InitialTimeOfDay = 8.f;
 };

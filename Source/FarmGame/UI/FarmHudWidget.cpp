@@ -2,6 +2,7 @@
 
 #include "FarmHudWidget.h"
 #include "../FarmCharacter.h"
+#include "../FarmGameMode.h"
 #include "../FarmGameState.h"
 #include "../InventoryComponent.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -10,6 +11,8 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Styling/CoreStyle.h"
+#include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -171,6 +174,84 @@ void SFarmHudWidget::Construct(const FArguments& InArgs)
 			.Font(SmallFont)
 			.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.6f)))
 		]
+
+		// Host-only save prompt ("Devam et" / "Yeni oyun"), on top of everything else
+		+ SOverlay::Slot()
+		[
+			SNew(SOverlay)
+			.Visibility(this, &SFarmHudWidget::GetSavePromptVisibility)
+
+			// Dimmed background
+			+ SOverlay::Slot()
+			[
+				SNew(SColorBlock)
+				.Color(FLinearColor(0.f, 0.f, 0.f, 0.6f))
+			]
+
+			// Centered dialog
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBorder)
+				.BorderImage(&PanelBrush)
+				.Padding(FMargin(40.f, 32.f))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(TEXT("Kayit bulundu")))
+						.Font(TitleFont)
+						.ColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.95f, 0.8f)))
+					]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 14.f, 0.f, 0.f)
+					[
+						SNew(STextBlock)
+						.Text(this, &SFarmHudWidget::GetSaveSummaryText)
+						.Font(StatFont)
+						.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.93f, 0.75f)))
+					]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f, 0.f, 0.f)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(TEXT("Devam etmek icin birini sec")))
+						.Font(SmallFont)
+						.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.6f)))
+					]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 24.f, 0.f, 0.f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 12.f, 0.f)
+						[
+							SNew(SButton)
+							.ButtonColorAndOpacity(FSlateColor(FLinearColor(0.24f, 0.42f, 0.18f, 1.f)))
+							.ContentPadding(FMargin(28.f, 14.f))
+							.OnClicked(this, &SFarmHudWidget::OnContinueClicked)
+							[
+								SNew(STextBlock)
+								.Text(FText::FromString(TEXT("Devam et")))
+								.Font(StatFont)
+								.ColorAndOpacity(FSlateColor(FLinearColor::White))
+							]
+						]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(12.f, 0.f, 0.f, 0.f)
+						[
+							SNew(SButton)
+							.ButtonColorAndOpacity(FSlateColor(FLinearColor(0.32f, 0.24f, 0.18f, 1.f)))
+							.ContentPadding(FMargin(28.f, 14.f))
+							.OnClicked(this, &SFarmHudWidget::OnNewGameClicked)
+							[
+								SNew(STextBlock)
+								.Text(FText::FromString(TEXT("Yeni oyun")))
+								.Font(StatFont)
+								.ColorAndOpacity(FSlateColor(FLinearColor::White))
+							]
+						]
+					]
+				]
+			]
+		]
 	];
 }
 
@@ -288,6 +369,44 @@ FText SFarmHudWidget::GetPlayerLabel() const
 		return FText::FromString(FString::Printf(TEXT("Oyuncu %d"), C->PlayerSlot + 1));
 	}
 	return FText::FromString(TEXT("Oyuncu -"));
+}
+
+EVisibility SFarmHudWidget::GetSavePromptVisibility() const
+{
+	const UWorld* World = PlayerController.IsValid() ? PlayerController->GetWorld() : nullptr;
+	const AFarmGameMode* GameMode = World ? World->GetAuthGameMode<AFarmGameMode>() : nullptr;
+	return (GameMode && GameMode->IsWaitingForSaveChoice()) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FText SFarmHudWidget::GetSaveSummaryText() const
+{
+	const UWorld* World = PlayerController.IsValid() ? PlayerController->GetWorld() : nullptr;
+	const AFarmGameMode* GameMode = World ? World->GetAuthGameMode<AFarmGameMode>() : nullptr;
+	return FText::FromString(GameMode ? GameMode->GetPendingSaveSummary() : FString());
+}
+
+FReply SFarmHudWidget::OnContinueClicked()
+{
+	if (UWorld* World = PlayerController.IsValid() ? PlayerController->GetWorld() : nullptr)
+	{
+		if (AFarmGameMode* GameMode = World->GetAuthGameMode<AFarmGameMode>())
+		{
+			GameMode->RequestContinueGame();
+		}
+	}
+	return FReply::Handled();
+}
+
+FReply SFarmHudWidget::OnNewGameClicked()
+{
+	if (UWorld* World = PlayerController.IsValid() ? PlayerController->GetWorld() : nullptr)
+	{
+		if (AFarmGameMode* GameMode = World->GetAuthGameMode<AFarmGameMode>())
+		{
+			GameMode->RequestNewGame();
+		}
+	}
+	return FReply::Handled();
 }
 
 FText SFarmHudWidget::GetDayTimeText() const

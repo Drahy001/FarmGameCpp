@@ -20,14 +20,20 @@ This repository contains the C++ implementation of the core grid farming loop:
   lighting (sunrise 06:00, sunset 18:00)
 - Sleep in the bed actor tagged `Bed`: the clock jumps to 06:00 of the next day and the day
   advances for everyone on the server (including the co-op partner)
-- Rose growth is tied to days: 3 stages, one stage per new in-game day (midnight or sleeping),
+- Rose growth is tied to days: 4 stages, one stage per new in-game day (midnight or sleeping) -
+  seedling, young bush, leafy bush without flowers (the harvested mesh), then blooming with roses -
   harvest when ripe, regrows one day after harvest (`DaysPerStage` / `RegrowDays` on `APlant`)
 - RepNotify-based visual sync so every client sees the same plant stage
 - Replicated per-player inventory (`UInventoryComponent`: `FInventoryItem` array)
 - Money: sell every harvested rose at an actor tagged `Sell` (+10 each),
   buy one seed at an actor tagged `Shop` (-5 each)
 - Plant ownership: a planted crop is owned by the player who planted it
-  (`SetOwner`) and only that player can harvest it
+  (`PlanterSlot`, replicated) and only that player can harvest it
+- Save / load (host-authoritative): the host saves the day/time, every planted crop
+  (type, plot cell, planter, growth stage, harvested state) and every player's money,
+  inventory, hotbar and position to `Saved/SaveGames/FarmSave.sav`. The game autosaves
+  every 60 s, when sleeping and on exit; if a save exists on startup the host picks
+  `Devam et` (continue) or `Yeni oyun` (new game) on the HUD prompt
 - Pure C++ Slate HUD (`SFarmHudWidget`): crosshair, money/inventory panel,
   day + clock and player label, fading toast messages, bottom seed hotbar, controls hint
 
@@ -45,8 +51,9 @@ This repository contains the C++ implementation of the core grid farming loop:
 
 ```
 Source/FarmGame/
-  FarmGameMode.*      GameMode: sets the C++ pawn/HUD/GameState, assigns each player a farm plot
+  FarmGameMode.*      GameMode: pawn/HUD/GameState, plot assignment, save/load, Continue/New game prompt
   FarmGameState.*     AFarmGameState: replicated day counter, 24h clock, sleep, sun/day-night light
+  FarmSaveGame.*      UFarmSaveGame: save data structs (plants + players + day/time)
   FarmPlot.*          AFarmPlot: per-player soil slab with its own grid and occupied cells
   FarmHUD.*           Hosts the Slate HUD widget in the local player's viewport
   UI/FarmHudWidget.*  SFarmHudWidget: pure C++ Slate HUD (crosshair, panel, toast)
@@ -56,7 +63,7 @@ Source/FarmGame/
   Plant/Rose.*        ARose: data-only subclass with rose stage/harvested meshes
 Config/               DefaultEngine / DefaultGame / DefaultInput
 Scripts/make_map.py   Editor Python script that creates /Game/Maps/FarmMap
-Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crate, Shop stall, Bed, sun, sky, PlayerStarts)
+Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crate, Shop stall, Bed, Sun, Moon, sky, PlayerStarts)
 ```
 
 ## How it works
@@ -79,12 +86,17 @@ Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crate, Shop sta
    hours); reaching 24 starts the next `Day`. The clock, `Day` and `TimeOfDay` replicate to every
    client. On every machine `ApplySun` rotates the directional light tagged `Sun` (pitch 0 at
    06:00, -90 at noon, -180 at 18:00) and fades its intensity/color between warm daylight and
-   faint blue moonlight. Hitting an actor tagged `Bed` calls `ServerSleep`, which runs
-   `SleepUntilMorning()` (next day, clock = `WakeUpHour` = 06:00) and shows a toast to all players.
+   off below the horizon; a second directional light tagged `Moon` (not an atmosphere sun light,
+   so the sky darkens) takes over at night with dim blue light and stays at least 25 degrees
+   above the horizon so dusk never goes pitch black. Hitting an actor tagged `Bed` calls
+   `ServerSleep`, which runs `SleepUntilMorning()` (next day, clock = `WakeUpHour` = 06:00) and
+   shows a toast to all players.
 5. **Day-based plant growth** - `APlant` ticks on the server only to watch `AFarmGameState::Day`.
    Whenever the day number increases (midnight or sleep), `OnNewDay()` runs: a growing plant
    accumulates `StageDays` and advances one stage per `DaysPerStage` days, a harvested plant
-   accumulates `HarvestedDays` and becomes ripe again after `RegrowDays` days. `GrowthStage` and
+   accumulates `HarvestedDays` and becomes ripe again after `RegrowDays` days. A rose goes
+   `Starter -> B -> SM_Rose_C_Harvested (leafy, no roses) -> SM_Rose_C (blooming, ripe)`, so the
+   roses only appear one day after the bush has fully grown. `GrowthStage` and
    `bHarvested` are replicated with `OnRep_VisualState`, which updates the static mesh on every
    client.
 6. **Harvest** - the hit plant is sent to the server via `ServerHarvest`. The server checks
@@ -100,6 +112,19 @@ Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crate, Shop sta
    reads the local character every frame via attribute lambdas: money, inventory items,
    player label, hotbar slots (seed count and selected highlight), the GameState day/clock
    (`Gun 1  08:24`) and the last toast message (`LastMessage` / `LastMessageTime`).
+9. **Save / load** - `UFarmSaveGame` stores `Day`, `TimeOfDay`, an array of
+   `FFarmPlantSaveData` (plant class, plot index, grid cell, planter slot, growth stage,
+   harvested flag, stage/regrow day counters, last-seen day) and an array of
+   `FFarmPlayerSaveData` (player slot, money, inventory, hotbar slot, location, view
+   rotation). `AFarmGameMode::SaveGame` runs on the host: it syncs each plant to the
+   current day first, captures connected players (keeping saved data of offline slots)
+   and writes the `FarmSave` slot. It is called when the host sleeps, every
+   `AutoSaveIntervalSeconds` (60 s) and on exit. Plants remember their planter by player
+   slot (`PlanterSlot`), so ownership survives a reload even before the player reconnects.
+   On startup a found save is held behind the host-only prompt (`Devam et` / `Yeni oyun`,
+   mouse released via `FInputModeUIOnly`); `Devam et` restores clock, plants and players
+   (late joiners get their saved data in `HandleStartingNewPlayer`), `Yeni oyun` deletes
+   the save and resets clock, crops, plots and every connected player.
 
 ## Co-op test
 
@@ -109,7 +134,9 @@ In the editor click the three dots next to **Play** -> set **Number of Players: 
 between the plots. Each player has their own money/inventory, can only plant on and harvest
 from their own plot, and can only harvest the plants they planted themselves. The bed (`Bed`)
 is in front of the plots next to the sell crate; sleeping advances the day for both players and
-grows every plant on the map by one day.
+grows every plant on the map by one day. The host writes `Saved/SaveGames/FarmSave.sav`; on the
+next launch the host chooses `Devam et` to restore both players' money, inventories, positions
+and all crops (the second player gets their saved data when they connect).
 
 ## Previewing a time of day (launch options)
 
@@ -120,6 +147,7 @@ Append any of these to the launch command line (standalone `-game` or `UnrealEdi
 | `-FarmStartHour=21` | Start the clock at 21:00 instead of 08:00 (fractions work: `17.5` = 17:30) |
 | `-FarmDayLength=60` | Real seconds for a full day (default `240`; `60` = fast cycle) |
 | `-FarmStartDay=3` | Start on a later day number |
+| `-FarmAutoSave=15` | Seconds between automatic saves (default `60`; `0` = only on sleep and exit) |
 
 Example (PowerShell):
 
@@ -138,6 +166,7 @@ When running as the listen server host you can also press `~` to open the Unreal
 | `FarmSleep` | Sleep until 06:00 of the next day (same as using the bed) |
 | `FarmSetTime 19` | Jump the clock to the given hour (0-24); e.g. `17.5` = 17:30 to preview the evening light |
 | `FarmSetDayLength 60` | Real seconds for a full day (default `240`); e.g. `30` to watch a fast day/night cycle |
+| `FarmSave` | Write the save file now (same as the autosave) |
 
 ## Build & run
 

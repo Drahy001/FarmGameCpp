@@ -50,6 +50,9 @@ public:
 	/** Server only: marks the cell as occupied */
 	void OccupyCell(const FIntPoint& Cell);
 
+	/** Server only: forget every occupied cell (used when loading a save or starting a new game) */
+	void ResetOccupancy();
+
 protected:
 	/** Soil slab visual + collision (tagged "Soil" in the constructor) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Farm")

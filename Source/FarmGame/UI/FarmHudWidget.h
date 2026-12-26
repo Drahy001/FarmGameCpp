@@ -35,6 +35,12 @@ private:
 	FText GetPlayerLabel() const;
 	FText GetDayTimeText() const;
 
+	/** Host-only startup prompt shown while a save exists and the host has not chosen yet */
+	EVisibility GetSavePromptVisibility() const;
+	FText GetSaveSummaryText() const;
+	FReply OnContinueClicked();
+	FReply OnNewGameClicked();
+
 	/** Friendly display name for known inventory item ids */
 	FString GetItemDisplayName(FName ItemName) const;
 

@@ -61,3 +61,8 @@ void AFarmPlot::OccupyCell(const FIntPoint& Cell)
 {
 	OccupiedCells.Add(Cell);
 }
+
+void AFarmPlot::ResetOccupancy()
+{
+	OccupiedCells.Reset();
+}

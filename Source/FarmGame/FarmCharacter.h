@@ -135,9 +135,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Farm")
 	UInventoryComponent* GetInventory() const { return Inventory; }
 
+	/** Server only: reset money/inventory/hotbar to a fresh game (used by "Yeni oyun") */
+	void ResetForNewGame();
+
 	/** Dev console command (~): sleep until the next morning (same as interacting with a Bed). Host only. */
 	UFUNCTION(Exec)
 	void FarmSleep();
+
+	/** Dev console command (~): save the game now (same as the autosave). Host only. */
+	UFUNCTION(Exec)
+	void FarmSave();
 
 	/** Dev console command (~): jump the clock, e.g. "FarmSetTime 19" for 19:00. Host only. */
 	UFUNCTION(Exec)
@@ -146,6 +153,10 @@ public:
 	/** Dev console command (~): real seconds per in-game day, e.g. "FarmSetDayLength 60". Host only. */
 	UFUNCTION(Exec)
 	void FarmSetDayLength(float Seconds);
+
+	/** Small feedback message shown on the owning player's screen */
+	UFUNCTION(Client, Reliable)
+	void ClientNotify(const FString& Message, FLinearColor Color);
 
 	/** Last toast message shown on this player's HUD (local, not replicated) */
 	UPROPERTY(Transient)
@@ -204,10 +215,6 @@ protected:
 	/** Ask the server to sleep in a bed until the next morning */
 	UFUNCTION(Server, Reliable)
 	void ServerSleep();
-
-	/** Small feedback message shown on the owning player's screen */
-	UFUNCTION(Client, Reliable)
-	void ClientNotify(const FString& Message, FLinearColor Color);
 
 	/** Line trace from the camera forward, ignoring self */
 	void TraceFromCamera(FHitResult& OutHit, FVector& OutStart, FVector& OutEnd) const;

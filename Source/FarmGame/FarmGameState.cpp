@@ -44,6 +44,9 @@ void AFarmGameState::BeginPlay()
 			Day = FMath::Max(1, CmdDay);
 		}
 
+		InitialDay = Day;
+		InitialTimeOfDay = TimeOfDay;
+
 		UE_LOG(LogFarmGame, Log, TEXT("Day %d starts at %.2f (day length %.0f s)"), Day, TimeOfDay, DayLengthSeconds);
 	}
 
@@ -73,7 +76,7 @@ void AFarmGameState::Tick(float DeltaSeconds)
 
 void AFarmGameState::AdvanceTime(float DeltaSeconds)
 {
-	if (DayLengthSeconds <= 0.f)
+	if (bClockPaused || DayLengthSeconds <= 0.f)
 	{
 		return;
 	}
@@ -114,6 +117,33 @@ void AFarmGameState::SetDayLength(float NewSeconds)
 	}
 
 	DayLengthSeconds = FMath::Max(1.f, NewSeconds);
+}
+
+void AFarmGameState::RestoreTime(int32 InDay, float InHour)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	Day = FMath::Max(1, InDay);
+	TimeOfDay = FMath::Clamp(InHour, 0.f, 23.99f);
+	ApplySun();
+	UE_LOG(LogFarmGame, Log, TEXT("Clock restored to day %d at %.2f"), Day, TimeOfDay);
+}
+
+void AFarmGameState::ResetToNewGame()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	Day = InitialDay;
+	TimeOfDay = InitialTimeOfDay;
+	bClockPaused = false;
+	ApplySun();
+	UE_LOG(LogFarmGame, Log, TEXT("Clock reset to day %d at %.2f"), Day, TimeOfDay);
 }
 
 float AFarmGameState::GetSunElevation() const

@@ -69,6 +69,11 @@ bool UInventoryComponent::RemoveItem(FName ItemName, int32 Amount)
 	return false;
 }
 
+void UInventoryComponent::ClearItems()
+{
+	Items.Reset();
+}
+
 int32 UInventoryComponent::GetItemCount(FName ItemName) const
 {
 	for (const FInventoryItem& Item : Items)

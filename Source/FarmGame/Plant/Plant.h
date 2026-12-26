@@ -48,12 +48,36 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Plant")
 	bool IsRipe() const;
 
-	/** Only the actor that planted this plant (its Owner) may harvest it. Wild plants (no owner) are free for all. */
+	/** Only the actor that planted this plant may harvest it. Wild plants (no planter) are free for all. */
 	UFUNCTION(BlueprintPure, Category = "Plant")
 	bool CanBeHarvestedBy(const AActor* Harvester) const;
 
 	/** Server only: harvest the plant if ripe. Returns true on success. */
 	bool Harvest();
+
+	/** Server only: set the planter actor and its player slot (slot < 0 = no planter) */
+	void SetPlanter(AActor* InPlanter, int32 InPlanterSlot);
+
+	/** Server only: set only the planter slot (used when restoring a saved plant before the player joins) */
+	void SetPlanterSlot(int32 InPlanterSlot);
+
+	/** Server only: remember which plot cell this plant lives on (used by save/load) */
+	void SetPlotCell(int32 InPlotIndex, const FIntPoint& InCell);
+
+	int32 GetPlotIndex() const { return PlotIndex; }
+	FIntPoint GetCell() const { return Cell; }
+	int32 GetPlanterSlot() const { return PlanterSlot; }
+	int32 GetGrowthStage() const { return GrowthStage; }
+	bool IsHarvested() const { return bHarvested; }
+	int32 GetStageDays() const { return StageDays; }
+	int32 GetHarvestedDays() const { return HarvestedDays; }
+	int32 GetLastSeenDay() const { return LastSeenDay; }
+
+	/** Server only: advance through every day passed since LastSeenDay (also called by Tick and before saving) */
+	void SyncToCurrentDay();
+
+	/** Server only: restore a saved plant state */
+	void RestoreState(int32 InGrowthStage, bool bInHarvested, int32 InStageDays, int32 InHarvestedDays, int32 InLastSeenDay);
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Plant")
@@ -64,6 +88,14 @@ protected:
 
 	UPROPERTY(ReplicatedUsing = OnRep_VisualState)
 	bool bHarvested = false;
+
+	/** PlayerSlot of the player who planted this plant (-1 = wild / unowned); replicated for the HUD and harvest checks */
+	UPROPERTY(Replicated)
+	int32 PlanterSlot = -1;
+
+	/** Plot index and grid cell of this plant (server only, used by save/load) */
+	int32 PlotIndex = -1;
+	FIntPoint Cell = FIntPoint::ZeroValue;
 
 	UFUNCTION()
 	void OnRep_VisualState();

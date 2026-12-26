@@ -2,6 +2,7 @@
 
 #include "FarmCharacter.h"
 #include "FarmGame.h"
+#include "FarmGameMode.h"
 #include "FarmGameState.h"
 #include "FarmPlot.h"
 #include "InventoryComponent.h"
@@ -74,9 +75,36 @@ FName AFarmCharacter::GetSelectedSeed() const
 	return Hotbar.IsValidIndex(SelectedHotbarSlot) ? Hotbar[SelectedHotbarSlot].SeedItemName : NAME_None;
 }
 
+void AFarmCharacter::ResetForNewGame()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	Money = 0;
+	SelectedHotbarSlot = 0;
+	if (Inventory)
+	{
+		Inventory->ClearItems();
+		if (StartingSeedCount > 0)
+		{
+			Inventory->AddItem(SeedItemName, StartingSeedCount);
+		}
+	}
+}
+
 void AFarmCharacter::FarmSleep()
 {
 	ServerSleep();
+}
+
+void AFarmCharacter::FarmSave()
+{
+	if (AFarmGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AFarmGameMode>() : nullptr)
+	{
+		GameMode->SaveGame();
+	}
 }
 
 void AFarmCharacter::FarmSetTime(float Hour)
@@ -278,8 +306,9 @@ void AFarmCharacter::ServerPlant_Implementation(AFarmPlot* Plot, FIntPoint Cell)
 
 	if (APlant* NewPlant = GetWorld()->SpawnActor<APlant>(PlantClass, SnapLocation, FRotator::ZeroRotator, Params))
 	{
-		// The planter owns the plant: only this player can harvest it.
-		NewPlant->SetOwner(this);
+		// The planter owns the plant: only this player can harvest it. The slot + cell are saved with the plant.
+		NewPlant->SetPlanter(this, PlayerSlot);
+		NewPlant->SetPlotCell(Plot->PlotIndex, Cell);
 		UE_LOG(LogFarmGame, Log, TEXT("Planted %s at %s (plot %d cell %d,%d) owner %s"),
 			*GetNameSafe(NewPlant), *SnapLocation.ToString(), Plot->PlotIndex, Cell.X, Cell.Y, *GetName());
 	}
@@ -338,6 +367,12 @@ void AFarmCharacter::ServerSleep_Implementation()
 	}
 
 	UE_LOG(LogFarmGame, Log, TEXT("%s slept -> day %d"), *GetName(), NewDay);
+
+	// A new day is a natural checkpoint: save right away (SyncToCurrentDay inside SaveGame grows the plants first).
+	if (AFarmGameMode* GameMode = GetWorld()->GetAuthGameMode<AFarmGameMode>())
+	{
+		GameMode->SaveGame();
+	}
 }
 
 void AFarmCharacter::ServerSell_Implementation()
