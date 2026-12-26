@@ -29,19 +29,51 @@ This repository contains the C++ implementation of the core grid farming loop:
   buy one seed at an actor tagged `Shop` (-5 each)
 - Plant ownership: a planted crop is owned by the player who planted it
   (`PlanterSlot`, replicated) and only that player can harvest it
+- Resource gathering: gatherable trees (`Wood`) and rocks (`Stone`) around the farm. Left click
+  gives +1 resource per hit, 3 hits deplete the node (it hides) and it respawns at the start of
+  the next in-game day. Node state (hits / depleted day) is replicated and saved
+- Toy Maker workshop crafting: interact with the workbench (table or anything on it) to open the
+  two-column `ATOLYE` panel. All recipes are server-authoritative (`ServerCraft`, costs validated,
+  one-time upgrades rejected if already owned):
+  - `Tarla citi` (20 Odun + 10 Tas) - wooden fence around your plot (replicated visual, also after plot growth)
+  - `Guberli toprak` (20 Odun + 15 Tas + 60 Para) - plants grow/regrow 2 steps per day
+  - `Otomatik hasat` (25 Odun + 25 Tas + 100 Para) - ripe roses are auto-harvested at dawn
+  - `Gul tohumu x3` (6 Odun + 2 Tas) - repeatable seed crafting
+  - `Tarla buyutme` (40 Odun + 30 Tas + 120 Para) - plot grows from 1000 to 1400 cm (more cells)
+  - `Yeni tarla ac` (60 Odun + 40 Tas + 250 Para) - spawns a second 1000 x 1000 plot for you
+    (east of the farm for Player 1, west for Player 2) that only you can plant on and harvest
+  - `Masa` (14 Odun), `Sandalye` (6 Odun), `Cit (parca)` (4 Odun), `Sandik` (8 Odun + 2 Tas) and
+    `Fener` (6 Odun + 4 Tas, warm point light) - repeatable build items added to the inventory
+  - `Gul buketi` (3 Gul) - turns harvested roses into bouquets that sell for 35 each
+- Build mode & placed props: crafted build items are placed from the second hotbar (keys `6`-`0`:
+  Masa, Sandalye, Cit, Sandik, Fener). Selecting a slot with stock shows a live ghost preview at
+  the aim point on the ground; left click asks the server (`ServerPlaceBuildItem`) to spawn a
+  replicated `APlacedProp`, consume one item and put the tool away when the stack runs dry.
+  Selecting a seed slot (`1`-`5`) turns build mode off.
 - Save / load (host-authoritative): the host saves the day/time, every planted crop
-  (type, plot cell, planter, growth stage, harvested state) and every player's money,
-  inventory, hotbar and position to `Saved/SaveGames/FarmSave.sav`. The game autosaves
-  every 60 s, when sleeping and on exit; if a save exists on startup the host picks
-  `Devam et` (continue) or `Yeni oyun` (new game) on the HUD prompt
-- Pure C++ Slate HUD (`SFarmHudWidget`): crosshair, money/inventory panel,
-  day + clock and player label, fading toast messages, bottom seed hotbar, controls hint
+  (type, plot cell, planter, growth stage, harvest state, tool upgrades), resource node state,
+  placed build props (table/chair/fence/crate/lamp with position + rotation), plot upgrades
+  (fence, expanded soil), unlocked extra plots and every player's money, inventory, hotbar,
+  upgrades and position to `Saved/SaveGames/FarmSave.sav`. The game autosaves every 60 s, when
+  sleeping and on exit (player state is also captured every 1.5 s so closing the window keeps
+  everybody's money/inventory); if a save exists on startup the host picks `Devam et` (continue)
+  or `Yeni oyun` (new game) on the HUD prompt
+- Pure C++ Slate HUD (`SFarmHudWidget`): crosshair, compact money + always-visible resource
+  counts (Gul / Buket / Odun / Tas / Tohum), day + clock + player label, fading toast messages,
+  seed hotbar (1-5), build hotbar (6-0), controls hint and an **inventory window opened with
+  `I`**: scrollable with the mouse wheel, one card per owned item showing its name, count
+  (`Adet: N`) and description, plus a hover tooltip repeating the item name, count and
+  description (e.g. hover `Gul` -> `Gul`, `Adet: 7`, what it is used for)
 - Dressed map (`Scripts/make_map.py`): the farmyard is built from Ultimate Farming meshes -
   a crate stack full of roses marked `Sell`, a produce counter with baskets (`Shop`), a wooden
-  bed (`Bed`), a wooden fence around the yard, raised vegetable beds, and a backdrop with wheat,
-  sunflowers, corn, pumpkins and the greenhouse. A ring of Frostscape hemlock trees, bushes,
-  ferns, grass tufts, rocks and cliffs surrounds the yard. Farm plots wear the tilled-soil
-  material from the pack (darkened and tiled), and the ground uses its grass/dirt material.
+  bed (`Bed`), a wooden fence around the yard (with a gate on the east side), raised vegetable
+  beds, and a backdrop with wheat, sunflowers, corn, pumpkins and the greenhouse. A ring of
+  Frostscape hemlock trees, bushes, ferns, grass tufts, rocks and cliffs surrounds the yard.
+  Outside the east gate stands a **Toy Maker Workshop** built from the ToyWorkshop pack: a small
+  wooden cabin (floor, plank walls, corrugated roof, light, open 2 m doorway) furnished with a
+  workbench, tool board, lathe, drawers, chair, paint cans, cardboard boxes and hand-made toys
+  (doll house, train, duck, boat, plane, tools). Farm plots wear the tilled-soil material from
+  the pack (darkened and tiled), and the ground uses its grass/dirt material.
 
 ## Controls
 
@@ -50,8 +82,13 @@ This repository contains the C++ implementation of the core grid farming loop:
 | `W` `A` `S` `D` | Move |
 | Mouse | Look |
 | `Space` | Jump |
-| `1` - `5` | Select hotbar seed slot |
-| Left Mouse Button | Plant selected seed on your plot / harvest a ripe plant / sell at `Sell` / buy seed at `Shop` / sleep at `Bed` |
+| `1` - `5`, `Q`, `E` | Select seed hotbar slot (turns build mode off) |
+| `R` | Water the plant under the crosshair (needs a watering can and water in the tank) |
+| `I` | Open / close the inventory window (square item grid, mouse wheel scrolls, hover shows the description) |
+| Right Mouse Button | Take everything out of the crate you are aiming at |
+| `6` - `0` | Select build slot: Masa, Sandalye, Cit, Sandik, Fener (shows a ghost preview) |
+| `I` | Open / close the inventory window (mouse wheel scrolls the list, hover for item tooltip) |
+| Left Mouse Button | Plant selected seed on your plot / harvest a ripe plant / gather Wood or Stone / refill water at the well / deliver the order at the order board / switch a placed lamp / put items into a crate / open the workshop panel (workbench) / place the selected build item / sell at `Sell` / buy seed at `Shop` / sleep at `Bed` |
 
 ## Project structure
 
@@ -67,10 +104,13 @@ Source/FarmGame/
   InventoryComponent.* UInventoryComponent: replicated item list (FInventoryItem array)
   Plant/Plant.*       APlant: growth stages, ripe check, harvest, regrow, replication
   Plant/Rose.*        ARose: data-only subclass with rose stage/harvested meshes
+  ResourceNode.*      AResourceNode: gatherable tree/rock (hits, depletion, daily respawn, save state)
+  PlacedProp.*        APlacedProp: player-built table/chair/fence/crate/lamp (replicated, lamp light)
 Config/               DefaultEngine / DefaultGame / DefaultInput
 Scripts/make_map.py   Editor Python script that creates /Game/Maps/FarmMap
 Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crates, Shop counter, Bed, Sun, Moon,
-                      fence, raised beds, backdrop fields, greenhouse, Frostscape forest, sky, PlayerStarts)
+                      fence + east gate, raised beds, backdrop fields, greenhouse, Frostscape forest,
+                      Wood/Stone resource nodes, Toy Maker Workshop, sky, PlayerStarts)
 ```
 
 ## How it works
@@ -116,9 +156,15 @@ Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crates, Shop co
    adds one seed of the selected hotbar slot to the inventory. `Money` is a replicated int on the
    character.
 8. **HUD** - `AFarmHUD` adds `SFarmHudWidget` (Slate) to the local player's viewport. The widget
-   reads the local character every frame via attribute lambdas: money, inventory items,
-   player label, hotbar slots (seed count and selected highlight), the GameState day/clock
-   (`Gun 1  08:24`) and the last toast message (`LastMessage` / `LastMessageTime`).
+   reads the local character every frame via attribute lambdas: money, quick resource counts,
+   player label, seed hotbar slots (count + selected highlight), build hotbar slots (crafted
+   item counts + selected highlight), the GameState day/clock (`Gun 1  08:24`) and the last
+   toast message (`LastMessage` / `LastMessageTime`). `I` toggles the inventory window
+   (`bInventoryMenuOpen` on the character, `FInputModeGameAndUI` so the cursor stays free while
+   keys still reach the game; clicks on the world are ignored while it is open). It lists the
+   known item ids in an `SScrollBox` (mouse wheel scrolls; a visible scrollbar shows when the
+   list overflows), each owned item as a card with name, description and `Adet: N`, wrapped in
+   an `SToolTip` with the same title + `Adet: N` + description, and a `Kapat (I)` button.
 9. **Save / load** - `UFarmSaveGame` stores `Day`, `TimeOfDay`, an array of
    `FFarmPlantSaveData` (plant class, plot index, grid cell, planter slot, growth stage,
    harvested flag, stage/regrow day counters, last-seen day) and an array of
@@ -131,7 +177,66 @@ Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crates, Shop co
    On startup a found save is held behind the host-only prompt (`Devam et` / `Yeni oyun`,
    mouse released via `FInputModeUIOnly`); `Devam et` restores clock, plants and players
    (late joiners get their saved data in `HandleStartingNewPlayer`), `Yeni oyun` deletes
-   the save and resets clock, crops, plots and every connected player.
+   the save and resets clock, crops, plots, resource nodes and every connected player.
+10. **Resource gathering** - `AResourceNode` actors (8 trees with `ResourceType = "Wood"` and
+    8 rocks with `"Stone"`, placed by `Scripts/make_map.py` with a stable `NodeIndex`) are traced
+    like plants. Left click calls `ServerHitResourceNode` (rough reach check), which runs
+    `AResourceNode::Hit`: it adds `YieldPerHit` of `ResourceType` to the inventory and reduces the
+    replicated `HitsRemaining`. At 0 the node sets `bDepleted` (hidden, no collision) and
+    remembers the day; `Tick` on the server restores it when the GameState day moves past that
+    day. `OnRep_State` hides/shows the mesh on every client.
+11. **Workshop crafting & upgrades** - the Toy Maker workbench (the metal table and every prop on
+    it) is tagged `Workshop`. Left clicking it opens the local Slate `ATOLYE` panel
+    (`bCraftingMenuOpen`, mouse cursor released with `FInputModeUIOnly`; `Kapat` closes and
+    restores game input). The 12 recipes live in `AFarmCharacter::GetCraftRecipes()` and are shown
+    in two columns; the HUD shows title, description, cost (Wood / Stone / Money / Rose) and an
+    `Uret` / `Alindi` / `Yetersiz` button. Clicking calls `ServerCraft(RecipeIndex)` ->
+    `CraftRecipe`, which validates ownership (one-time recipes cannot be bought twice), verifies
+    the cost against the replicated inventory + money, deducts it and applies the effect:
+    `MyPlot->SetFenced` (fence segments built from `SM_Fence`, replicated through
+    `OnRep_Visual`), `bFastGrowth` (plants advance 2 steps per day; `APlant::OnNewDay` uses
+    `StepsPerDay = 2`), `bAutoHarvest` (ripe plants are collected into the planter's inventory at
+    dawn), seed items, `MyPlot->SetPlotSize(1400)`, `AFarmGameMode::EnsureExtraPlot` which
+    spawns the player's extra `AFarmPlot` (PlotIndex 2 for slot 0 east at `(2700, 500)`, PlotIndex
+    3 for slot 1 west at `(-2700, 500)`), a build item in the inventory (Table, Chair, Fence,
+    Crate, Lamp) or a bouquet (`Bouquet`, 3 roses -> 1, sells for 35; `ServerSell` now sells roses
+    and bouquets together). Plots carry a replicated `OwnerSlot`, and planting checks
+    `Plot->CanBeUsedBy(PlayerSlot)`, so both the main plot and the extra plot accept only their
+    owner's seeds.
+12. **Build mode & placed props** - build items live in the inventory and are selected with keys
+    `6`-`0` (`SelectedBuildSlot`, replicated; -1 = off; selecting a seed slot resets it). Every
+    frame on the locally controlled player, `AFarmCharacter::UpdateBuildPreview` raycasts 600 cm
+    from the camera and positions a non-colliding ghost mesh (`BuildPreview`) at the hit point
+    (top-facing surfaces only, not on plants/nodes/characters, bottom of the mesh resting on the
+    surface). Left click calls `ServerPlaceBuildItem(Location, Rotation)`, which validates reach
+    (700 cm), stock and mesh, consumes one item, spawns a replicated `APlacedProp`
+    (`PlacedProp.*`: `PropId` replicated, `OnRep_PropId` sets mesh/scale; the Lamp prop enables a
+    warm `UPointLightComponent`) and turns build mode off when the last item of the stack was
+    used. Placed props are saved in `UFarmSaveGame::PlacedProps` (save version 3) and restored on
+    load / cleared on `Yeni oyun`; the save buffer also captures connected players every 1.5 s
+    (`GameMode::Tick` -> `StorePlayerState`) so a window close keeps their latest state.
+13. **New crops** - `Plant/Crops.*` adds Wheat, Corn, Tomato, Strawberry, Pumpkin and Sunflower
+    (UltimateFarming stage meshes). Each has its own seed item, growth speed and regrow time and
+    sells for 6-22 (`AFarmCharacter::GetItemSellPrice`). The seed hotbar has 7 slots (keys `1`-`5`,
+    `Q`, `E`); the shop sells whichever seed is selected. The `Tohum paketi` recipe gives 2 of each.
+14. **Watering** - craft `Sulama kabi` (4 Odun + 2 Tas) once, then aim at a plant and press `R`.
+    The tank (`WaterTank`, 10 units, replicated and saved) is refilled by clicking the well (the
+    actor tagged `Well`). A plant that was not watered during a day is thirsty (`APlant::bThirsty`)
+    and only grows on every other day. The watered and thirsty state of each plant is saved.
+15. **Daily co-op order** - `AFarmGameState::CurrentOrder` (replicated) picks one of five orders per
+    day, e.g. `3 Buket + 5 Domates -> 250 para`. Click the order board (actor tagged `Orders`) to
+    deliver: items are taken from both players' inventories, the requester gets the money. The
+    order day and its delivered state are saved and restored.
+16. **Placed prop functions** - clicking a placed lamp switches it on/off (replicated, saved). A
+    placed crate stores your inventory when you click it (except the watering can and placeable
+    items); right click takes everything back. Crate contents and lamp state are saved. Tables and
+    chairs are decoration only; animal pens are not implemented.
+17. **HUD extras** - compass at the top center, today's order on the top right, seed/build item
+    description above the hotbar, and the stats panel shows farm level, XP, harvest count and water.
+18. **Farm level (XP)** - harvests give 10 XP, crafting 5 XP, a delivered order 40 XP; every 100 XP
+    is a new level (`AFarmCharacter::GetFarmLevel`). Recipes have a `RequiredLevel` (the workshop
+    shows `Seviye N` for locked recipes). Save version is 4 (XP, harvests, water tank, lamp and
+    crate contents).
 
 ## Co-op test
 
@@ -157,6 +262,7 @@ Append any of these to the launch command line (standalone `-game` or `UnrealEdi
 | `-FarmAutoSave=15` | Seconds between automatic saves (default `60`; `0` = only on sleep and exit) |
 | `-FarmScreenshot=C:\shots\farm.png` | Dev helper: write an in-game screenshot after `-FarmScreenshotDelay=5` seconds |
 | `-FarmShotYaw=40` / `-FarmShotPitch=-10` | Dev helper: turn the host camera (degrees) before the `-FarmScreenshot` capture |
+| `-FarmShotX=2700` / `-FarmShotY=500` / `-FarmShotZ=98` | Dev helper: teleport the host pawn before the `-FarmScreenshot` capture |
 | `-FarmScreenshotQuit` | Dev helper: exit the game right after the `-FarmScreenshot` capture |
 
 Example (PowerShell):
@@ -177,6 +283,18 @@ When running as the listen server host you can also press `~` to open the Unreal
 | `FarmSetTime 19` | Jump the clock to the given hour (0-24); e.g. `17.5` = 17:30 to preview the evening light |
 | `FarmSetDayLength 60` | Real seconds for a full day (default `240`); e.g. `30` to watch a fast day/night cycle |
 | `FarmSave` | Write the save file now (same as the autosave) |
+| `FarmGiveWood 100` | Give wood to the host player (testing) |
+| `FarmGiveStone 100` | Give stone to the host player (testing) |
+| `FarmGiveMoney 500` | Give money to the host player (testing) |
+| `FarmGiveRose 9` | Give harvested roses to the host player (testing bouquet crafting) |
+| `FarmCraft 0` | Craft workshop recipe by index: 0 Tarla citi, 1 Guberli toprak, 2 Otomatik hasat, 3 Tohum x3, 4 Tarla buyutme, 5 Yeni tarla, 6 Masa, 7 Sandalye, 8 Cit parca, 9 Sandik, 10 Fener, 11 Gul buketi |
+| `FarmWorkshop` | Open the workshop crafting panel on the host screen |
+| `FarmBuild 0` | Select build slot 0-4 (same as keys 6-0) |
+| `FarmInventory` | Toggle the inventory window (same as the `I` key) |
+| `FarmAddXP 100` | Give farm XP to the host player (testing level-gated recipes) |
+| `FarmWater` | Refill the host player's water tank |
+
+Any of the commands above can also be run at startup with `-ExecCmds="FarmGiveWood 200,FarmGiveStone 200,FarmCraft 4"`.
 
 ## Build & run
 
@@ -195,11 +313,11 @@ UnrealEditor-Cmd.exe FarmGame.uproject -ExecutePythonScript=Scripts/make_map.py 
 
 ## Content notice
 
-The rose and farm meshes/materials come from the paid **Ultimate Farming** pack and the
-**Frostscape** environment pack (CropCraft Studios) and are **not included** in this repository.
-The `Content/UltimateFarming` and `Content/Frostscape` folders are git-ignored. To run the game
-locally, copy the assets from your own licensed copy of the packs into `Content/UltimateFarming/`
-and `Content/Frostscape/`.
+The rose and farm meshes/materials come from the paid **Ultimate Farming** pack, the
+**Frostscape** environment pack and the **ToyWorkshop** (Toy Maker Workshop) pack (CropCraft
+Studios) and are **not included** in this repository. The `Content/UltimateFarming`,
+`Content/Frostscape` and `Content/ToyWorkshop` folders are git-ignored. To run the game locally,
+copy the assets from your own licensed copy of the packs into those folders.
 
 From **Ultimate Farming**:
 
@@ -215,6 +333,14 @@ From **Frostscape**:
 
 - `Meshes/SM_Hemlock_A..F`, `SM_Bush_A..D`, `SM_Fern_A..D`, `SM_Grass_A/B`, `SM_Rock_A..F`,
   `SM_Branch_A..E`, `SM_DeadTree`, `SM_Cliff_01..04`
+- `Materials/` and `Textures/` they reference
+
+From **ToyWorkshop** (Toy Maker Workshop):
+
+- `Meshes/` used by the workshop: `SM_Floor`, `SM_Wall`, `SM_Roof`, `SM_Light_01`, `SM_MetalTable`,
+  `SM_ToolBoard`, `SM_Train_01`, `SM_DollHouse`, `SM_Duck_Toy`, `SM_SmallBoat`, `SM_Plane_Toy_01`,
+  `SM_PaintCan_01..03`, `SM_Mallet`, `SM_HackSaw`, `SM_HandPlane`, `SM_PaintBursh_01`,
+  `SM_CubbyDraw`, `SM_Lathe`, `SM_Chair`, `SM_CardboardBox_01/02`, `SM_Bin`, `SM_Ladder`
 - `Materials/` and `Textures/` they reference
 
 If the meshes are missing the project still compiles and runs; plants simply have no visible mesh

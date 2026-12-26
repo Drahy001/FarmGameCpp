@@ -44,6 +44,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Plant|Growth")
 	int32 RegrowDays = 1;
 
+	/** Inventory item added to the planter when the plant is harvested (e.g. Rose, Wheat) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Plant|Growth")
+	FName HarvestItemName = FName("Rose");
+
+	/** Server only: the player watered this plant today. Unwatered plants are thirsty and grow every other day. */
+	void Water();
+	bool IsThirsty() const { return bThirsty; }
+	bool IsWatered() const { return bWatered; }
+
+	/** Server only: restore the saved watering state */
+	void RestoreWaterState(bool bInWatered, bool bInThirsty);
+
 	/** True when the plant reached its last stage and is not harvested */
 	UFUNCTION(BlueprintPure, Category = "Plant")
 	bool IsRipe() const;
@@ -79,6 +91,12 @@ public:
 	/** Server only: restore a saved plant state */
 	void RestoreState(int32 InGrowthStage, bool bInHarvested, int32 InStageDays, int32 InHarvestedDays, int32 InLastSeenDay);
 
+	/** Server only: workshop upgrades owned by the planter. Fast growth advances two steps per day. */
+	void SetFastGrowth(bool bInFastGrowth) { bFastGrowth = bInFastGrowth; }
+	void SetAutoHarvest(bool bInAutoHarvest) { bAutoHarvest = bInAutoHarvest; }
+	bool HasFastGrowth() const { return bFastGrowth; }
+	bool HasAutoHarvest() const { return bAutoHarvest; }
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Plant")
 	TObjectPtr<UStaticMeshComponent> MeshComponent;
@@ -92,6 +110,10 @@ protected:
 	/** PlayerSlot of the player who planted this plant (-1 = wild / unowned); replicated for the HUD and harvest checks */
 	UPROPERTY(Replicated)
 	int32 PlanterSlot = -1;
+
+	/** True when the plant went a whole day without water (replicated for the HUD) */
+	UPROPERTY(Replicated)
+	bool bThirsty = false;
 
 	/** Plot index and grid cell of this plant (server only, used by save/load) */
 	int32 PlotIndex = -1;
@@ -116,4 +138,13 @@ protected:
 
 	/** Days passed since the last harvest (server only) */
 	int32 HarvestedDays = 0;
+
+	/** Planter watered this plant since the last new day (server only) */
+	bool bWatered = true;
+
+	/** Planter's "Guberli toprak" upgrade: growth and regrowth move twice as fast (server only) */
+	bool bFastGrowth = false;
+
+	/** Planter's "Otomatik hasat" upgrade: ripe plants are harvested at dawn into the planter's inventory */
+	bool bAutoHarvest = false;
 };

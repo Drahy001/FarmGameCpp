@@ -29,6 +29,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void Logout(AController* Exiting) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 
@@ -56,6 +57,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Farm|Save")
 	bool SaveGame();
 
+	/**
+	 *  Server only: returns this player slot's unlocked extra plot (PlotIndex = 2 + PlayerSlot),
+	 *  spawning it on the east/west side of the farm on first use. Used by the workshop "Yeni tarla ac"
+	 *  recipe and by save loading.
+	 */
+	AFarmPlot* EnsureExtraPlot(int32 PlayerSlot);
+
+	/** Server only: finds a farm plot (main or extra) by its PlotIndex, or nullptr */
+	AFarmPlot* FindPlotByIndex(int32 PlotIndex) const;
+
+	/** Server only: remembers the current state of one player in the save buffer (called by SaveGame and when a player leaves) */
+	void StorePlayerState(const AFarmCharacter* Character);
+
 private:
 	/** Collects all AFarmPlot actors in the level, sorted by PlotIndex */
 	void CollectFarmPlots();
@@ -74,6 +88,15 @@ private:
 
 	/** Destroys every plant actor in the level */
 	void DestroyAllPlants();
+
+	/** Destroys the runtime spawned extra plots (PlotIndex >= 2) and removes them from FarmPlots */
+	void DestroyExtraPlots();
+
+	/** Resets every resource node to full hits / visible (used by "Yeni oyun") */
+	void ResetResourceNodes();
+
+	/** Destroys every player-built prop (tables, chairs, fences, crates, lamps) */
+	void DestroyPlacedProps();
 
 	/** Shows/hides the mouse cursor and switches the host controller between UI-only and game input */
 	void SetHostChoiceInputMode(bool bChoosing);
@@ -105,6 +128,9 @@ private:
 	TArray<FFarmPlayerSaveData> PlayerData;
 
 	FTimerHandle AutoSaveTimerHandle;
+
+	/** Seconds accumulated for the periodic capture of connected players into the save buffer */
+	float PlayerStateSyncAccumulator = 0.f;
 
 	FTimerHandle DevScreenshotTimerHandle;
 	FString DevScreenshotPath;

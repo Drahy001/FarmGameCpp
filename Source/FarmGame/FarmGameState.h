@@ -9,6 +9,39 @@
 class ADirectionalLight;
 
 /**
+ *  The daily co-op order shown on the order board ("3 Buket + 5 Domates -> 250 para").
+ *  Both players' inventories count towards it. Replicated with AFarmGameState.
+ */
+USTRUCT(BlueprintType)
+struct FFarmOrder
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Farm|Orders")
+	FName ItemA;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Farm|Orders")
+	int32 CountA = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Farm|Orders")
+	FName ItemB;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Farm|Orders")
+	int32 CountB = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Farm|Orders")
+	int32 Reward = 0;
+
+	/** True once a player delivered it today */
+	UPROPERTY(BlueprintReadOnly, Category = "Farm|Orders")
+	bool bDone = false;
+
+	/** In-game day this order belongs to */
+	UPROPERTY(BlueprintReadOnly, Category = "Farm|Orders")
+	int32 OrderDay = 0;
+};
+
+/**
  *  Replicated day / time-of-day state for the whole farm (one per world, server authoritative).
  *  - The server advances TimeOfDay continuously; a full 24h cycle takes DayLengthSeconds.
  *  - Day starts at 1 and increments at midnight or when a player sleeps in a bed.
@@ -56,8 +89,21 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Farm|Day")
 	float TimeOfDay = 8.f;
 
+	/** Today's co-op order (replicated). ItemA is None until the first day has started. */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Farm|Orders")
+	FFarmOrder CurrentOrder;
+
+	/** Server only: mark the current order as delivered */
+	void CompleteOrder();
+
 	/** Server only: advance the clock by DeltaSeconds (midnight starts the next day) */
 	void AdvanceTime(float DeltaSeconds);
+
+	/** Server only: create the order for the current day when it does not exist yet */
+	void EnsureOrderForToday();
+
+	/** Server only: rebuild the order of a saved day and restore whether it was delivered */
+	void RestoreOrder(int32 InDay, bool bInDone);
 
 	/** Server only: sleep until WakeUpHour of the next day. Returns the new day. */
 	int32 SleepUntilMorning();
@@ -86,6 +132,9 @@ public:
 	bool IsDaytime() const { return GetSunElevation() > 0.f; }
 
 private:
+	/** Server only: fill CurrentOrder with the order of ForDay (not delivered) */
+	void GenerateOrder(int32 ForDay);
+
 	/** Rotate / tint the directional lights tagged "Sun" and "Moon" to match TimeOfDay */
 	void ApplySun();
 

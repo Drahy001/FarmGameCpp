@@ -4,6 +4,7 @@
 #include "../FarmCharacter.h"
 #include "../FarmGame.h"
 #include "../FarmGameState.h"
+#include "../InventoryComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -32,6 +33,7 @@ void APlant::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimePr
 	DOREPLIFETIME(APlant, GrowthStage);
 	DOREPLIFETIME(APlant, bHarvested);
 	DOREPLIFETIME(APlant, PlanterSlot);
+	DOREPLIFETIME(APlant, bThirsty);
 }
 
 void APlant::BeginPlay()
@@ -46,6 +48,8 @@ void APlant::BeginPlay()
 		StageDays = 0;
 		HarvestedDays = 0;
 		LastSeenDay = GetCurrentDay();
+		bWatered = true;
+		bThirsty = false;
 	}
 
 	ApplyMesh();
@@ -144,7 +148,32 @@ void APlant::RestoreState(int32 InGrowthStage, bool bInHarvested, int32 InStageD
 	StageDays = FMath::Max(0, InStageDays);
 	HarvestedDays = FMath::Max(0, InHarvestedDays);
 	LastSeenDay = InLastSeenDay;
+	// Saved plants are not thirsty: the water state is not saved, so they start watered.
+	bWatered = true;
+	bThirsty = false;
 	ApplyMesh();
+}
+
+void APlant::RestoreWaterState(bool bInWatered, bool bInThirsty)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	bWatered = bInWatered;
+	bThirsty = bInThirsty;
+}
+
+void APlant::Water()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	bWatered = true;
+	bThirsty = false;
 }
 
 bool APlant::Harvest()
@@ -163,10 +192,21 @@ bool APlant::Harvest()
 
 void APlant::OnNewDay()
 {
-	// A harvested plant first regrows its fruit; otherwise it advances one growth stage.
+	// Thirsty plants (not watered during the last day) only grow on every other day.
+	bThirsty = !bWatered;
+	bWatered = false;
+
+	int32 StepsPerDay = bFastGrowth ? 2 : 1;
+	if (bThirsty)
+	{
+		StepsPerDay = (LastSeenDay % 2 == 0) ? 1 : 0;
+	}
+	const int32 DaysNeeded = FMath::Max(1, DaysPerStage);
+
 	if (bHarvested)
 	{
-		++HarvestedDays;
+		// A harvested plant first regrows its fruit.
+		HarvestedDays += StepsPerDay;
 		if (HarvestedDays >= FMath::Max(1, RegrowDays))
 		{
 			HarvestedDays = 0;
@@ -174,22 +214,41 @@ void APlant::OnNewDay()
 			ApplyMesh();
 			UE_LOG(LogFarmGame, Log, TEXT("%s regrew (day %d)"), *GetName(), LastSeenDay);
 		}
-		return;
+	}
+	else
+	{
+		// Otherwise it advances growth stages (fast growth can advance two steps in one day).
+		const int32 LastStage = StageMeshes.Num() - 1;
+		if (StageMeshes.Num() > 0 && GrowthStage < LastStage)
+		{
+			StageDays += StepsPerDay;
+			while (StageDays >= DaysNeeded && GrowthStage < LastStage)
+			{
+				StageDays -= DaysNeeded;
+				++GrowthStage;
+				ApplyMesh();
+				UE_LOG(LogFarmGame, Log, TEXT("%s grew to stage %d (day %d)"), *GetName(), GrowthStage, LastSeenDay);
+			}
+			if (GrowthStage >= LastStage)
+			{
+				StageDays = 0;
+			}
+		}
 	}
 
-	const int32 LastStage = StageMeshes.Num() - 1;
-	if (StageMeshes.Num() == 0 || GrowthStage >= LastStage)
+	// Automatic harvest: collect ripe fruit straight into the planter's inventory at dawn.
+	if (bAutoHarvest && IsRipe() && PlanterSlot >= 0)
 	{
-		return;
-	}
-
-	++StageDays;
-	if (StageDays >= FMath::Max(1, DaysPerStage))
-	{
-		StageDays = 0;
-		++GrowthStage;
-		ApplyMesh();
-		UE_LOG(LogFarmGame, Log, TEXT("%s grew to stage %d (day %d)"), *GetName(), GrowthStage, LastSeenDay);
+		if (AFarmCharacter* Planter = AFarmCharacter::FindBySlot(GetWorld(), PlanterSlot))
+		{
+			if (Planter->GetInventory())
+			{
+				Planter->GetInventory()->AddItem(HarvestItemName, 1);
+			}
+			Harvest();
+			Planter->ClientNotify(FString::Printf(TEXT("Otomatik hasat: %s +1"), *AFarmCharacter::GetResourceDisplayName(HarvestItemName)), FLinearColor(0.85f, 0.95f, 0.8f));
+			UE_LOG(LogFarmGame, Log, TEXT("%s auto-harvested for slot %d (day %d)"), *GetName(), PlanterSlot, LastSeenDay);
+		}
 	}
 }
 

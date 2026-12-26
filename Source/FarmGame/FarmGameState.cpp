@@ -59,6 +59,67 @@ void AFarmGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 
 	DOREPLIFETIME(AFarmGameState, Day);
 	DOREPLIFETIME(AFarmGameState, TimeOfDay);
+	DOREPLIFETIME(AFarmGameState, CurrentOrder);
+}
+
+void AFarmGameState::EnsureOrderForToday()
+{
+	if (!HasAuthority() || CurrentOrder.OrderDay == Day)
+	{
+		return;
+	}
+
+	GenerateOrder(Day);
+}
+
+void AFarmGameState::RestoreOrder(int32 InDay, bool bInDone)
+{
+	if (!HasAuthority() || InDay <= 0)
+	{
+		return;
+	}
+
+	GenerateOrder(InDay);
+	CurrentOrder.bDone = bInDone;
+}
+
+void AFarmGameState::GenerateOrder(int32 ForDay)
+{
+	// Fixed order list, picked by day so every player sees the same order on the same day.
+	struct FOrderDef
+	{
+		const TCHAR* ItemA;
+		int32 CountA;
+		const TCHAR* ItemB;
+		int32 CountB;
+		int32 Reward;
+	};
+	static const FOrderDef Orders[] =
+	{
+		{ TEXT("Bouquet"), 3, TEXT("Tomato"), 5, 250 },
+		{ TEXT("Wheat"), 8, TEXT("Corn"), 4, 180 },
+		{ TEXT("Strawberry"), 4, TEXT("Sunflower"), 2, 200 },
+		{ TEXT("Pumpkin"), 2, TEXT("Rose"), 5, 220 },
+		{ TEXT("Tomato"), 6, TEXT("Strawberry"), 3, 260 },
+	};
+
+	const FOrderDef& Def = Orders[(FMath::Max(1, ForDay) - 1) % UE_ARRAY_COUNT(Orders)];
+	CurrentOrder.ItemA = FName(Def.ItemA);
+	CurrentOrder.CountA = Def.CountA;
+	CurrentOrder.ItemB = FName(Def.ItemB);
+	CurrentOrder.CountB = Def.CountB;
+	CurrentOrder.Reward = Def.Reward;
+	CurrentOrder.bDone = false;
+	CurrentOrder.OrderDay = ForDay;
+	UE_LOG(LogFarmGame, Log, TEXT("Order for day %d: %d %s + %d %s -> %d"), ForDay, Def.CountA, Def.ItemA, Def.CountB, Def.ItemB, Def.Reward);
+}
+
+void AFarmGameState::CompleteOrder()
+{
+	if (HasAuthority())
+	{
+		CurrentOrder.bDone = true;
+	}
 }
 
 void AFarmGameState::Tick(float DeltaSeconds)
@@ -68,6 +129,7 @@ void AFarmGameState::Tick(float DeltaSeconds)
 	if (HasAuthority())
 	{
 		AdvanceTime(DeltaSeconds);
+		EnsureOrderForToday();
 	}
 
 	// Server and clients both drive the sun from the (replicated) TimeOfDay.
