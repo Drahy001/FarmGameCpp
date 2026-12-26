@@ -15,7 +15,13 @@ This repository contains the C++ implementation of the core grid farming loop:
 - Seed hotbar: slots 0-4 (keys `1`-`5`) hold seed types; the selected slot is replicated and the
   HUD shows all filled slots with the active one highlighted
 - Server-authoritative planting, harvesting and hotbar selection (works as a listen server for 2-player co-op)
-- Rose growth through 3 stages (5 s per stage), harvest when ripe, regrow after 10 s
+- Replicated day / time system (`AFarmGameState`, server-authoritative): a 24-hour clock
+  (240 s per in-game day by default, i.e. one game hour every 10 s), a moving sun and day/night
+  lighting (sunrise 06:00, sunset 18:00)
+- Sleep in the bed actor tagged `Bed`: the clock jumps to 06:00 of the next day and the day
+  advances for everyone on the server (including the co-op partner)
+- Rose growth is tied to days: 3 stages, one stage per new in-game day (midnight or sleeping),
+  harvest when ripe, regrows one day after harvest (`DaysPerStage` / `RegrowDays` on `APlant`)
 - RepNotify-based visual sync so every client sees the same plant stage
 - Replicated per-player inventory (`UInventoryComponent`: `FInventoryItem` array)
 - Money: sell every harvested rose at an actor tagged `Sell` (+10 each),
@@ -23,7 +29,7 @@ This repository contains the C++ implementation of the core grid farming loop:
 - Plant ownership: a planted crop is owned by the player who planted it
   (`SetOwner`) and only that player can harvest it
 - Pure C++ Slate HUD (`SFarmHudWidget`): crosshair, money/inventory panel,
-  player label, fading toast messages, bottom seed hotbar, controls hint
+  day + clock and player label, fading toast messages, bottom seed hotbar, controls hint
 
 ## Controls
 
@@ -33,13 +39,14 @@ This repository contains the C++ implementation of the core grid farming loop:
 | Mouse | Look |
 | `Space` | Jump |
 | `1` - `5` | Select hotbar seed slot |
-| Left Mouse Button | Plant selected seed on your plot / harvest a ripe plant / sell at `Sell` / buy seed at `Shop` |
+| Left Mouse Button | Plant selected seed on your plot / harvest a ripe plant / sell at `Sell` / buy seed at `Shop` / sleep at `Bed` |
 
 ## Project structure
 
 ```
 Source/FarmGame/
-  FarmGameMode.*      GameMode: sets the C++ pawn/HUD, assigns each player a farm plot
+  FarmGameMode.*      GameMode: sets the C++ pawn/HUD/GameState, assigns each player a farm plot
+  FarmGameState.*     AFarmGameState: replicated day counter, 24h clock, sleep, sun/day-night light
   FarmPlot.*          AFarmPlot: per-player soil slab with its own grid and occupied cells
   FarmHUD.*           Hosts the Slate HUD widget in the local player's viewport
   UI/FarmHudWidget.*  SFarmHudWidget: pure C++ Slate HUD (crosshair, panel, toast)
@@ -49,7 +56,7 @@ Source/FarmGame/
   Plant/Rose.*        ARose: data-only subclass with rose stage/harvested meshes
 Config/               DefaultEngine / DefaultGame / DefaultInput
 Scripts/make_map.py   Editor Python script that creates /Game/Maps/FarmMap
-Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crate, Shop stall, sun, sky, PlayerStarts)
+Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crate, Shop stall, Bed, sun, sky, PlayerStarts)
 ```
 
 ## How it works
@@ -67,22 +74,32 @@ Content/Maps/         FarmMap.umap (ground, FarmPlot_P1/P2, Sell crate, Shop sta
    at `Plot->CellToWorld(Cell, PlotZ)`.
    `AFarmGameMode::HandleStartingNewPlayer` assigns plots in join order (plot 0 = Player 1,
    plot 1 = Player 2) and teleports the player 760 cm in front of it.
-4. **APlant** - starts at stage 0 and advances every `GrowthInterval` seconds until the last
-   stage. `GrowthStage` and `bHarvested` are replicated with `OnRep_VisualState`, which updates
-   the static mesh on every client. All timers run only on the server.
-5. **Harvest** - the hit plant is sent to the server via `ServerHarvest`. The server checks
+4. **Day cycle & sleep** - `AFarmGameState` is the replicated GameState (`GameStateClass` on the
+   GameMode). The server advances `TimeOfDay` every tick (`24 * DeltaSeconds / DayLengthSeconds`
+   hours); reaching 24 starts the next `Day`. The clock, `Day` and `TimeOfDay` replicate to every
+   client. On every machine `ApplySun` rotates the directional light tagged `Sun` (pitch 0 at
+   06:00, -90 at noon, -180 at 18:00) and fades its intensity/color between warm daylight and
+   faint blue moonlight. Hitting an actor tagged `Bed` calls `ServerSleep`, which runs
+   `SleepUntilMorning()` (next day, clock = `WakeUpHour` = 06:00) and shows a toast to all players.
+5. **Day-based plant growth** - `APlant` ticks on the server only to watch `AFarmGameState::Day`.
+   Whenever the day number increases (midnight or sleep), `OnNewDay()` runs: a growing plant
+   accumulates `StageDays` and advances one stage per `DaysPerStage` days, a harvested plant
+   accumulates `HarvestedDays` and becomes ripe again after `RegrowDays` days. `GrowthStage` and
+   `bHarvested` are replicated with `OnRep_VisualState`, which updates the static mesh on every
+   client.
+6. **Harvest** - the hit plant is sent to the server via `ServerHarvest`. The server checks
    `Plant->CanBeHarvestedBy(this)` (the plant's `Owner` must be the harvester; wild plants without
    an owner are free for all). If `IsRipe()` is true, the harvested mesh is shown, one rose is
-   added to the inventory, and a `RegrowDelay` timer restores the ripe stage.
-6. **Inventory & money** - the inventory is replicated (`TArray<FInventoryItem>`; Unreal does not
+   added to the inventory; the plant becomes ripe again on a later day.
+7. **Inventory & money** - the inventory is replicated (`TArray<FInventoryItem>`; Unreal does not
    support replicating `TMap`). `ServerSell` (actor tagged `Sell`) removes all roses and adds
    `count * RoseSellPrice` money; `ServerBuySeed` (actor tagged `Shop`) spends `SeedPrice` and
    adds one seed of the selected hotbar slot to the inventory. `Money` is a replicated int on the
    character.
-7. **HUD** - `AFarmHUD` adds `SFarmHudWidget` (Slate) to the local player's viewport. The widget
+8. **HUD** - `AFarmHUD` adds `SFarmHudWidget` (Slate) to the local player's viewport. The widget
    reads the local character every frame via attribute lambdas: money, inventory items,
-   player label, hotbar slots (seed count and selected highlight) and the last toast message
-   (`LastMessage` / `LastMessageTime`).
+   player label, hotbar slots (seed count and selected highlight), the GameState day/clock
+   (`Gun 1  08:24`) and the last toast message (`LastMessage` / `LastMessageTime`).
 
 ## Co-op test
 
@@ -90,7 +107,37 @@ In the editor click the three dots next to **Play** -> set **Number of Players: 
 **Net Mode: Play As Listen Server**, then Play. Player 1 spawns in front of `FarmPlot_P1`
 (left) and Player 2 in front of `FarmPlot_P2` (right), with the sell crate and seed shop stall
 between the plots. Each player has their own money/inventory, can only plant on and harvest
-from their own plot, and can only harvest the plants they planted themselves.
+from their own plot, and can only harvest the plants they planted themselves. The bed (`Bed`)
+is in front of the plots next to the sell crate; sleeping advances the day for both players and
+grows every plant on the map by one day.
+
+## Previewing a time of day (launch options)
+
+Append any of these to the launch command line (standalone `-game` or `UnrealEditor-Cmd.exe`):
+
+| Option | Effect |
+| --- | --- |
+| `-FarmStartHour=21` | Start the clock at 21:00 instead of 08:00 (fractions work: `17.5` = 17:30) |
+| `-FarmDayLength=60` | Real seconds for a full day (default `240`; `60` = fast cycle) |
+| `-FarmStartDay=3` | Start on a later day number |
+
+Example (PowerShell):
+
+```
+& "C:\Users\bozde\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
+  "C:\unrealproject\FarmGameCpp\FarmGame.uproject" /Game/Maps/FarmMap -game -windowed -ResX=1280 -ResY=720 `
+  -FarmStartHour=21
+```
+
+## Dev console (host)
+
+When running as the listen server host you can also press `~` to open the Unreal console:
+
+| Command | Effect |
+| --- | --- |
+| `FarmSleep` | Sleep until 06:00 of the next day (same as using the bed) |
+| `FarmSetTime 19` | Jump the clock to the given hour (0-24); e.g. `17.5` = 17:30 to preview the evening light |
+| `FarmSetDayLength 60` | Real seconds for a full day (default `240`); e.g. `30` to watch a fast day/night cycle |
 
 ## Build & run
 
@@ -100,7 +147,8 @@ from their own plot, and can only harvest the plants they planted themselves.
 3. Build the `FarmGameEditor` target (or open the project and let the editor compile it).
 4. Open `/Game/Maps/FarmMap` and press **Play**.
 
-To regenerate the test map:
+To regenerate the test map (adds the plots, sell crate, shop stall, bed, sun tag, sky and player
+starts; safe to re-run on an existing map, it clears the level actors first):
 
 ```
 UnrealEditor-Cmd.exe FarmGame.uproject -ExecutePythonScript=Scripts/make_map.py -unattended -nosplash

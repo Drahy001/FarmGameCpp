@@ -41,6 +41,7 @@ struct FHotbarSlot
  *                               (only the plot owner may plant there)
  *    - actor tagged "Sell"    : sell all roses on server
  *    - actor tagged "Shop"    : buy one seed of the selected hotbar slot on server
+ *    - actor tagged "Bed"     : sleep until the next morning (advances the day for every plant)
  *    - a plant                : harvest it on server
  *  Keys 1-5: select a hotbar slot (seed type).
  */
@@ -82,6 +83,10 @@ public:
 	/** Tag that marks a seed shop (buys one seed) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Tags")
 	FName ShopTag = FName("Shop");
+
+	/** Tag that marks a bed (sleeps until the next morning, growing all plants) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Tags")
+	FName SleepTag = FName("Bed");
 
 	/** Inventory item name of the harvested rose */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Farm|Economy")
@@ -129,6 +134,18 @@ public:
 	/** The player's inventory */
 	UFUNCTION(BlueprintPure, Category = "Farm")
 	UInventoryComponent* GetInventory() const { return Inventory; }
+
+	/** Dev console command (~): sleep until the next morning (same as interacting with a Bed). Host only. */
+	UFUNCTION(Exec)
+	void FarmSleep();
+
+	/** Dev console command (~): jump the clock, e.g. "FarmSetTime 19" for 19:00. Host only. */
+	UFUNCTION(Exec)
+	void FarmSetTime(float Hour);
+
+	/** Dev console command (~): real seconds per in-game day, e.g. "FarmSetDayLength 60". Host only. */
+	UFUNCTION(Exec)
+	void FarmSetDayLength(float Seconds);
 
 	/** Last toast message shown on this player's HUD (local, not replicated) */
 	UPROPERTY(Transient)
@@ -183,6 +200,10 @@ protected:
 	/** Ask the server to buy one seed */
 	UFUNCTION(Server, Reliable)
 	void ServerBuySeed();
+
+	/** Ask the server to sleep in a bed until the next morning */
+	UFUNCTION(Server, Reliable)
+	void ServerSleep();
 
 	/** Small feedback message shown on the owning player's screen */
 	UFUNCTION(Client, Reliable)

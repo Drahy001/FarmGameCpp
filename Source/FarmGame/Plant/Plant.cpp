@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Plant.h"
+#include "../FarmGame.h"
+#include "../FarmGameState.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
-#include "TimerManager.h"
 
 APlant::APlant()
 {
@@ -19,6 +20,7 @@ APlant::APlant()
 	MeshComponent->SetGenerateOverlapEvents(false);
 	MeshComponent->SetCanEverAffectNavigation(false);
 
+	PrimaryActorTick.bCanEverTick = true;
 	bReplicates = true;
 }
 
@@ -38,17 +40,37 @@ void APlant::BeginPlay()
 	{
 		GrowthStage = 0;
 		bHarvested = false;
-		ApplyMesh();
+		StageDays = 0;
+		HarvestedDays = 0;
+		LastSeenDay = GetCurrentDay();
+	}
 
-		if (GrowthInterval > 0.f)
-		{
-			GetWorldTimerManager().SetTimer(GrowthTimerHandle, this, &APlant::Grow, GrowthInterval, true);
-		}
-	}
-	else
+	ApplyMesh();
+}
+
+void APlant::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (!HasAuthority())
 	{
-		ApplyMesh();
+		return;
 	}
+
+	// Growth is day-based: when the shared day counter moves on, advance once per new day.
+	const int32 CurrentDay = GetCurrentDay();
+	while (CurrentDay > LastSeenDay)
+	{
+		++LastSeenDay;
+		OnNewDay();
+	}
+}
+
+int32 APlant::GetCurrentDay() const
+{
+	const UWorld* World = GetWorld();
+	const AFarmGameState* GameState = World ? World->GetGameState<AFarmGameState>() : nullptr;
+	return GameState ? GameState->Day : 0;
 }
 
 bool APlant::IsRipe() const
@@ -70,42 +92,42 @@ bool APlant::Harvest()
 	}
 
 	bHarvested = true;
+	HarvestedDays = 0;
 	ApplyMesh();
-
-	if (RegrowDelay > 0.f)
-	{
-		GetWorldTimerManager().SetTimer(RegrowTimerHandle, this, &APlant::Regrow, RegrowDelay, false);
-	}
-	else
-	{
-		Regrow();
-	}
 
 	return true;
 }
 
-void APlant::Grow()
+void APlant::OnNewDay()
 {
-	if (StageMeshes.Num() == 0)
+	// A harvested plant first regrows its fruit; otherwise it advances one growth stage.
+	if (bHarvested)
 	{
+		++HarvestedDays;
+		if (HarvestedDays >= FMath::Max(1, RegrowDays))
+		{
+			HarvestedDays = 0;
+			bHarvested = false;
+			ApplyMesh();
+			UE_LOG(LogFarmGame, Log, TEXT("%s regrew (day %d)"), *GetName(), LastSeenDay);
+		}
 		return;
 	}
 
 	const int32 LastStage = StageMeshes.Num() - 1;
-	if (GrowthStage >= LastStage)
+	if (StageMeshes.Num() == 0 || GrowthStage >= LastStage)
 	{
-		GetWorldTimerManager().ClearTimer(GrowthTimerHandle);
 		return;
 	}
 
-	GrowthStage++;
-	ApplyMesh();
-}
-
-void APlant::Regrow()
-{
-	bHarvested = false;
-	ApplyMesh();
+	++StageDays;
+	if (StageDays >= FMath::Max(1, DaysPerStage))
+	{
+		StageDays = 0;
+		++GrowthStage;
+		ApplyMesh();
+		UE_LOG(LogFarmGame, Log, TEXT("%s grew to stage %d (day %d)"), *GetName(), GrowthStage, LastSeenDay);
+	}
 }
 
 void APlant::OnRep_VisualState()

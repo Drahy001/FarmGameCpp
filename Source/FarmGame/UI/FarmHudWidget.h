@@ -33,6 +33,7 @@ private:
 	FText GetMessageText() const;
 	FSlateColor GetMessageColor() const;
 	FText GetPlayerLabel() const;
+	FText GetDayTimeText() const;
 
 	/** Friendly display name for known inventory item ids */
 	FString GetItemDisplayName(FName ItemName) const;

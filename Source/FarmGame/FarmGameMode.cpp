@@ -2,6 +2,7 @@
 
 #include "FarmGameMode.h"
 #include "FarmCharacter.h"
+#include "FarmGameState.h"
 #include "FarmHUD.h"
 #include "FarmPlot.h"
 #include "Engine/World.h"
@@ -10,6 +11,9 @@
 
 AFarmGameMode::AFarmGameMode()
 {
+	/** Assign the replicated day/time GameState (day cycle, sun light, plant growth) */
+	GameStateClass = AFarmGameState::StaticClass();
+
 	DefaultPawnClass = AFarmCharacter::StaticClass();
 	HUDClass = AFarmHUD::StaticClass();
 }

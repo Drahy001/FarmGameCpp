@@ -2,6 +2,7 @@
 
 #include "FarmCharacter.h"
 #include "FarmGame.h"
+#include "FarmGameState.h"
 #include "FarmPlot.h"
 #include "InventoryComponent.h"
 #include "Plant/Plant.h"
@@ -14,6 +15,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
 
 AFarmCharacter::AFarmCharacter()
@@ -70,6 +72,27 @@ void AFarmCharacter::SetFarmPlot(AFarmPlot* Plot, int32 InPlayerSlot)
 FName AFarmCharacter::GetSelectedSeed() const
 {
 	return Hotbar.IsValidIndex(SelectedHotbarSlot) ? Hotbar[SelectedHotbarSlot].SeedItemName : NAME_None;
+}
+
+void AFarmCharacter::FarmSleep()
+{
+	ServerSleep();
+}
+
+void AFarmCharacter::FarmSetTime(float Hour)
+{
+	if (AFarmGameState* GameState = GetWorld() ? GetWorld()->GetGameState<AFarmGameState>() : nullptr)
+	{
+		GameState->SetTimeOfDay(Hour);
+	}
+}
+
+void AFarmCharacter::FarmSetDayLength(float Seconds)
+{
+	if (AFarmGameState* GameState = GetWorld() ? GetWorld()->GetGameState<AFarmGameState>() : nullptr)
+	{
+		GameState->SetDayLength(Seconds);
+	}
 }
 
 TSubclassOf<APlant> AFarmCharacter::GetSelectedPlantClass() const
@@ -203,6 +226,13 @@ void AFarmCharacter::OnInteractPressed()
 		return;
 	}
 
+	// Bed: actor tagged "Bed" -> sleep until next morning
+	if (HitActor->ActorHasTag(SleepTag))
+	{
+		ServerSleep();
+		return;
+	}
+
 	// Harvesting: target must be a plant
 	if (APlant* Plant = Cast<APlant>(HitActor))
 	{
@@ -276,11 +306,38 @@ void AFarmCharacter::ServerHarvest_Implementation(APlant* Plant)
 			Inventory->AddItem(RoseItemName, 1);
 		}
 		ClientNotify(TEXT("Gul hasat edildi!"), FLinearColor::Green);
+		UE_LOG(LogFarmGame, Log, TEXT("%s harvested %s"), *GetName(), *GetNameSafe(Plant));
 	}
 	else
 	{
-		ClientNotify(TEXT("Gul henuz olgun degil."), FLinearColor::Yellow);
+		ClientNotify(TEXT("Gul henuz olgun degil (yeni gunu bekle)."), FLinearColor::Yellow);
 	}
+}
+
+void AFarmCharacter::ServerSleep_Implementation()
+{
+	AFarmGameState* GameState = GetWorld() ? GetWorld()->GetGameState<AFarmGameState>() : nullptr;
+	if (!GameState)
+	{
+		return;
+	}
+
+	// Advances the shared day: every plant on the map grows one day and the sun jumps to morning.
+	const int32 NewDay = GameState->SleepUntilMorning();
+
+	// Tell every player (the sleeper and the co-op partner) that a new day started.
+	const FString Message = FString::Printf(TEXT("Uyudunuz: Gun %d basladi!"), NewDay);
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PC = It->Get();
+		AFarmCharacter* Other = PC ? Cast<AFarmCharacter>(PC->GetPawn()) : nullptr;
+		if (Other)
+		{
+			Other->ClientNotify(Message, FLinearColor(0.7f, 0.85f, 1.f));
+		}
+	}
+
+	UE_LOG(LogFarmGame, Log, TEXT("%s slept -> day %d"), *GetName(), NewDay);
 }
 
 void AFarmCharacter::ServerSell_Implementation()

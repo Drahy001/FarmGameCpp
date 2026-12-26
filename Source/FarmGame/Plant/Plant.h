@@ -11,6 +11,8 @@ class UStaticMeshComponent;
 
 /**
  *  A plant that grows through stage meshes and can be harvested once ripe.
+ *  Growth is tied to the in-game day counter (AFarmGameState::Day): the server watches the
+ *  day and advances the plant when a new day starts (midnight or sleeping in a bed).
  *  All growth and harvest state is server authoritative and replicated;
  *  the mesh is refreshed locally on every client through OnRep_VisualState.
  */
@@ -23,6 +25,7 @@ public:
 	APlant();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** Meshes for each growth stage, from seedling (0) to ripe (last) */
@@ -33,13 +36,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Plant|Meshes")
 	TArray<TObjectPtr<UStaticMesh>> HarvestedMeshes;
 
-	/** Seconds between growth stages */
+	/** In-game days needed to advance one growth stage (1 = one stage per new day) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Plant|Growth")
-	float GrowthInterval = 5.f;
+	int32 DaysPerStage = 1;
 
-	/** Seconds until a harvested plant is ripe again */
+	/** In-game days until a harvested plant is ripe again */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Plant|Growth")
-	float RegrowDelay = 10.f;
+	int32 RegrowDays = 1;
 
 	/** True when the plant reached its last stage and is not harvested */
 	UFUNCTION(BlueprintPure, Category = "Plant")
@@ -65,10 +68,20 @@ protected:
 	UFUNCTION()
 	void OnRep_VisualState();
 
-	void Grow();
-	void Regrow();
+	/** Server only: called once for every new in-game day */
+	void OnNewDay();
+
+	/** Current in-game day from the GameState (0 if there is none) */
+	int32 GetCurrentDay() const;
+
 	void ApplyMesh();
 
-	FTimerHandle GrowthTimerHandle;
-	FTimerHandle RegrowTimerHandle;
+	/** Last in-game day this plant has processed (server only) */
+	int32 LastSeenDay = 0;
+
+	/** Days accumulated toward the next growth stage (server only) */
+	int32 StageDays = 0;
+
+	/** Days passed since the last harvest (server only) */
+	int32 HarvestedDays = 0;
 };

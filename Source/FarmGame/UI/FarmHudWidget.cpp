@@ -2,6 +2,7 @@
 
 #include "FarmHudWidget.h"
 #include "../FarmCharacter.h"
+#include "../FarmGameState.h"
 #include "../InventoryComponent.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Engine/World.h"
@@ -110,7 +111,7 @@ void SFarmHudWidget::Construct(const FArguments& InArgs)
 			]
 		]
 
-		// Top-right player label
+		// Top-right day/time + player label
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Top)
@@ -120,9 +121,21 @@ void SFarmHudWidget::Construct(const FArguments& InArgs)
 			.BorderImage(&PanelBrush)
 			.Padding(FMargin(16.f, 10.f))
 			[
-				SNew(STextBlock)
-				.Text(this, &SFarmHudWidget::GetPlayerLabel)
-				.Font(StatFont)
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+				[
+					SNew(STextBlock)
+					.Text(this, &SFarmHudWidget::GetDayTimeText)
+					.Font(StatFont)
+					.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.93f, 0.75f)))
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(0.f, 4.f, 0.f, 0.f)
+				[
+					SNew(STextBlock)
+					.Text(this, &SFarmHudWidget::GetPlayerLabel)
+					.Font(StatFont)
+					.ColorAndOpacity(FSlateColor(FLinearColor(0.8f, 0.8f, 0.8f)))
+				]
 			]
 		]
 
@@ -154,7 +167,7 @@ void SFarmHudWidget::Construct(const FArguments& InArgs)
 		.Padding(24.f, 24.f, 24.f, 8.f)
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(TEXT("WASD: hareket   |   1-5: tohum sec   |   Sol Tik: ekim / hasat / sat / tohum al")))
+			.Text(FText::FromString(TEXT("WASD: hareket   |   1-5: tohum sec   |   Sol Tik: ekim / hasat / sat / tohum al   |   Yatak: uyu")))
 			.Font(SmallFont)
 			.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.6f)))
 		]
@@ -275,4 +288,17 @@ FText SFarmHudWidget::GetPlayerLabel() const
 		return FText::FromString(FString::Printf(TEXT("Oyuncu %d"), C->PlayerSlot + 1));
 	}
 	return FText::FromString(TEXT("Oyuncu -"));
+}
+
+FText SFarmHudWidget::GetDayTimeText() const
+{
+	const UWorld* World = PlayerController.IsValid() ? PlayerController->GetWorld() : nullptr;
+	const AFarmGameState* GameState = World ? World->GetGameState<AFarmGameState>() : nullptr;
+	if (!GameState)
+	{
+		return FText::FromString(TEXT("Gun -  --:--"));
+	}
+
+	const int32 TotalMinutes = FMath::FloorToInt(GameState->TimeOfDay * 60.f) % (24 * 60);
+	return FText::FromString(FString::Printf(TEXT("Gun %d  %02d:%02d"), GameState->Day, TotalMinutes / 60, TotalMinutes % 60));
 }
